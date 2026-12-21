@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+@source "../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php";
+
+/* Kustomisasi scrollbar F&B Sky Blue */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+::-webkit-scrollbar-thumb {
+    background: #94a3b8; /* Slate 400 */
+    border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: #0284c7; /* Sky 600 */
+}
+
+/* Selaraskan aksen halaman admin bersama ke Sky Blue F&B */
+.theme-fnb-tave {
+    --color-emerald-50: #f0f9ff;
+    --color-emerald-100: #e0f2fe;
+    --color-emerald-200: #bae6fd;
+    --color-emerald-400: #38bdf8;
+    --color-emerald-500: #0284c7;
+    --color-emerald-600: #0369a1;
+    --color-emerald-700: #075985;
+}
+
+/* Transisi halus global & konsistensi kontrol select lintas browser */
+body {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+select {
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    appearance: none !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.7rem center;
+    background-size: 1rem 1rem;
+    padding-right: 2.25rem !important;
+    line-height: 1.4;
+}
+
+select::picker-icon,
+select::-ms-expand {
+    display: none !important;
+}

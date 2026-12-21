@@ -1,0 +1,541 @@
+@extends('layouts.pos')
+
+@section('content')
+<div class="flex-1 flex w-full h-full" x-data="posSystem()">
+    
+    <!-- Bagian Kiri: Area Produk (70%) -->
+    <div class="w-8/12 flex flex-col bg-slate-900 border-r border-slate-700">
+        
+        <!-- Header Produk & Search -->
+        <div class="p-4 bg-slate-800/50 backdrop-blur-sm border-b border-slate-700 flex flex-col gap-4">
+            <div class="flex justify-between items-center">
+                <div>
+                    <h2 class="text-xl font-bold text-white">Kasir Utama</h2>
+                    <p class="text-sm text-slate-400">Pilih produk untuk ditambahkan ke keranjang</p>
+                </div>
+                
+                <div class="relative w-72">
+                    <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                        <svg class="h-5 w-5 text-slate-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clip-rule="evenodd" /></svg>
+                    </div>
+                    <input x-model="searchQuery" type="text" class="block w-full pl-10 pr-3 py-2 border border-slate-600 rounded-lg bg-slate-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 sm:text-sm" placeholder="Cari nama produk atau SKU...">
+                </div>
+            </div>
+            
+            <!-- Filter Kategori (Horizontal Scroll) -->
+            <div class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+                <button @click="selectedCategory = 'all'" 
+                        :class="selectedCategory === 'all' ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'"
+                        class="px-4 py-1.5 rounded-full border text-sm font-medium whitespace-nowrap transition-colors">
+                    Semua
+                </button>
+                @foreach($categories as $category)
+                <button @click="selectedCategory = '{{ $category->id }}'" 
+                        :class="selectedCategory === '{{ $category->id }}' ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'"
+                        class="px-4 py-1.5 rounded-full border text-sm font-medium whitespace-nowrap transition-colors">
+                    {{ $category->name }}
+                </button>
+                @endforeach
+            </div>
+        </div>
+
+        <!-- Grid Produk -->
+        <div class="flex-1 p-4 overflow-y-auto bg-slate-900/50">
+            <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+                
+                <template x-for="product in filteredProducts" :key="product.id">
+                    <div @click="addToCart(product)" 
+                         class="bg-slate-800 rounded-xl border border-slate-700 overflow-hidden cursor-pointer hover:border-emerald-500 hover:shadow-[0_0_15px_rgba(16,185,129,0.2)] transition-all group flex flex-col h-full relative">
+                        
+                        <!-- Lencana Stok -->
+                        <div class="absolute top-2 right-2 px-2 py-1 rounded bg-slate-900/80 backdrop-blur-sm border border-slate-700 text-xs font-bold text-slate-300 z-10" x-text="'Stok: ' + product.stock"></div>
+
+                        <!-- Gambar Produk -->
+                        <div class="h-32 w-full bg-slate-700 relative overflow-hidden">
+                            <!-- Placeholder Gambar (Bisa diganti dengan field image asli jika ada) -->
+                            <div class="absolute inset-0 flex items-center justify-center text-slate-500 font-medium group-hover:scale-110 transition-transform duration-500">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                            </div>
+                        </div>
+                        
+                        <!-- Info Produk -->
+                        <div class="p-3 flex-1 flex flex-col">
+                            <h3 class="text-sm font-semibold text-white leading-tight line-clamp-2 mb-1" x-text="product.name"></h3>
+                            <div class="mt-auto flex justify-between items-end">
+                                <span class="text-emerald-400 font-bold" x-text="formatRupiah(product.price)"></span>
+                                <div class="w-6 h-6 rounded bg-slate-700 group-hover:bg-emerald-500 text-white flex items-center justify-center transition-colors">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+
+                <!-- Pesan jika tidak ada produk -->
+                <div x-show="filteredProducts.length === 0" class="col-span-full py-12 flex flex-col items-center justify-center text-slate-500">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-12 w-12 mb-3 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                    <p class="text-lg">Produk tidak ditemukan</p>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- Bagian Kanan: Keranjang (30%) -->
+    <div class="w-4/12 flex flex-col bg-slate-800 relative z-20 shadow-[-10px_0_30px_-15px_rgba(0,0,0,0.5)]">
+        
+        <!-- Header Keranjang -->
+        <div class="p-4 border-b border-slate-700 bg-slate-800/80 backdrop-blur flex justify-between items-center">
+            <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-emerald-500"><circle cx="9" cy="21" r="1"></circle><circle cx="20" cy="21" r="1"></circle><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path></svg>
+                Pesanan Saat Ini
+            </h2>
+            <button @click="clearCart()" x-show="cart.length > 0" class="text-xs text-red-400 hover:text-red-300 bg-red-400/10 hover:bg-red-400/20 px-2 py-1 rounded transition-colors">
+                Kosongkan
+            </button>
+        </div>
+
+        <!-- Daftar Item Keranjang -->
+        <div class="flex-1 overflow-y-auto p-4 space-y-3">
+            
+            <template x-for="(item, index) in cart" :key="item.id">
+                <div class="bg-slate-700/50 rounded-lg p-3 border border-slate-600 flex flex-col gap-2 relative group">
+                    <button @click="removeFromCart(index)" class="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-slate-600 hover:bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all shadow-lg border border-slate-500 hover:border-red-400 z-10">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                    </button>
+                    
+                    <div class="flex justify-between items-start">
+                        <h4 class="text-sm font-medium text-white pr-4" x-text="item.name"></h4>
+                        <span class="text-sm font-bold text-emerald-400" x-text="formatRupiah(item.price * item.quantity)"></span>
+                    </div>
+                    
+                    <div class="flex justify-between items-center mt-1">
+                        <span class="text-xs text-slate-400" x-text="formatRupiah(item.price) + ' / pcs'"></span>
+                        
+                        <!-- Kontrol Kuantitas -->
+                        <div class="flex items-center bg-slate-900 rounded-md border border-slate-600">
+                            <button @click="updateQuantity(index, -1)" class="w-7 h-7 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-600 rounded-l-md transition-colors">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                            </button>
+                            <input type="number" x-model.number="item.quantity" @change="validateQuantity(index)" class="w-10 h-7 bg-transparent border-none text-center text-sm text-white focus:outline-none focus:ring-0 p-0 text-center" min="1">
+                            <button @click="updateQuantity(index, 1)" class="w-7 h-7 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-600 rounded-r-md transition-colors">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </template>
+
+            <!-- State Kosong -->
+            <div x-show="cart.length === 0" class="h-full flex flex-col items-center justify-center text-slate-500 opacity-70">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 mb-4 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" /></svg>
+                <p class="text-sm font-medium">Keranjang masih kosong</p>
+                <p class="text-xs mt-1">Pilih produk di sebelah kiri</p>
+            </div>
+
+        </div>
+
+        <!-- Ringkasan Pembayaran & Tombol Bayar -->
+        <div class="p-5 border-t border-slate-700 bg-slate-900 rounded-tl-2xl shadow-[0_-10px_20px_rgba(0,0,0,0.2)]">
+            
+            <div class="mb-4">
+                <label class="block text-xs font-medium text-slate-400 mb-1">Pelanggan (Opsional)</label>
+                <select x-model="customerId" class="block w-full px-3 py-2 border border-slate-700 bg-slate-800 text-white rounded-lg focus:ring-emerald-500 focus:border-emerald-500 text-sm">
+                    <option value="">-- Pelanggan Umum --</option>
+                    @foreach($customers as $customer)
+                        <option value="{{ $customer->id }}">{{ $customer->name }} ({{ $customer->phone ?? 'Tidak ada No HP' }})</option>
+                    @endforeach
+                </select>
+            </div>
+            
+            <div class="space-y-3 mb-5">
+                <div class="flex justify-between text-sm">
+                    <span class="text-slate-400">Subtotal</span>
+                    <span class="text-white font-medium" x-text="formatRupiah(subtotal)"></span>
+                </div>
+                <div class="flex justify-between text-sm">
+                    <span class="text-slate-400">Pajak (0%)</span>
+                    <span class="text-white font-medium">Rp 0</span>
+                </div>
+                <div class="border-t border-slate-700 pt-3 flex justify-between">
+                    <span class="text-base font-bold text-slate-300">Total Tagihan</span>
+                    <span class="text-2xl font-black text-emerald-400 tracking-tight" x-text="formatRupiah(total)"></span>
+                </div>
+            </div>
+
+            <button @click="processPayment()" 
+                    :disabled="cart.length === 0"
+                    :class="cart.length === 0 ? 'bg-slate-700 text-slate-500 cursor-not-allowed' : 'bg-emerald-500 hover:bg-emerald-400 text-white shadow-lg shadow-emerald-500/30 transform hover:-translate-y-0.5'"
+                    class="w-full py-4 rounded-xl font-bold text-lg flex items-center justify-center gap-2 transition-all duration-200">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="2" y1="10" x2="22" y2="10"></line></svg>
+                BAYAR SEKARANG
+            </button>
+        </div>
+        
+    </div>
+
+    <!-- Pop-up Modal Pembayaran (Alpine.js) -->
+    <div x-show="isPaymentModalOpen" 
+         class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+         x-transition:enter="transition ease-out duration-300"
+         x-transition:enter-start="opacity-0"
+         x-transition:enter-end="opacity-100"
+         x-transition:leave="transition ease-in duration-200"
+         x-transition:leave-start="opacity-100"
+         x-transition:leave-end="opacity-0"
+         style="display: none;">
+         
+        <div @click.away="isPaymentModalOpen = false" 
+             class="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col"
+             x-transition:enter="transition ease-out duration-300 transform"
+             x-transition:enter-start="opacity-0 translate-y-8 scale-95"
+             x-transition:enter-end="opacity-100 translate-y-0 scale-100">
+             
+            <!-- Modal Header -->
+            <div class="px-6 py-4 border-b border-slate-800 flex justify-between items-center bg-slate-800/50">
+                <h3 class="text-xl font-bold text-white flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-emerald-500"><rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="2" y1="10" x2="22" y2="10"></line></svg>
+                    Selesaikan Pembayaran
+                </h3>
+                <button @click="isPaymentModalOpen = false" class="text-slate-400 hover:text-white transition-colors">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="p-6 flex-1 space-y-6">
+                
+                <!-- Ringkasan Total Tagihan -->
+                <div class="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-4 text-center">
+                    <p class="text-emerald-400 font-medium mb-1">Total Tagihan</p>
+                    <p class="text-4xl font-black text-white tracking-tight" x-text="formatRupiah(total)"></p>
+                </div>
+
+                <!-- Pilihan Metode Pembayaran -->
+                <div class="space-y-3">
+                    <p class="text-sm font-medium text-slate-300">Pilih Metode Pembayaran</p>
+                    <div class="grid grid-cols-3 gap-3">
+                        <button @click="paymentMethod = 'cash'" :class="paymentMethod === 'cash' ? 'bg-emerald-500 text-white border-emerald-500 shadow-lg shadow-emerald-500/20' : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'" class="p-3 rounded-xl border flex flex-col items-center gap-2 transition-all">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2"></circle><path d="M6 12h.01M18 12h.01"></path></svg>
+                            <span class="text-sm font-semibold">Tunai (Cash)</span>
+                        </button>
+                        
+                        <button @click="paymentMethod = 'transfer'" :class="paymentMethod === 'transfer' ? 'bg-emerald-500 text-white border-emerald-500 shadow-lg shadow-emerald-500/20' : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'" class="p-3 rounded-xl border flex flex-col items-center gap-2 transition-all">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="M7 15h0M2 9.5h20"></path></svg>
+                            <span class="text-sm font-semibold">Transfer Bank</span>
+                        </button>
+
+                        <button @click="paymentMethod = 'qris'" :class="paymentMethod === 'qris' ? 'bg-emerald-500 text-white border-emerald-500 shadow-lg shadow-emerald-500/20' : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'" class="p-3 rounded-xl border flex flex-col items-center gap-2 transition-all">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><rect x="7" y="7" width="3" height="3"></rect><rect x="14" y="7" width="3" height="3"></rect><rect x="7" y="14" width="3" height="3"></rect><rect x="14" y="14" width="3" height="3"></rect></svg>
+                            <span class="text-sm font-semibold">QRIS</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Input Jumlah Uang (Hanya jika Cash) -->
+                <div x-show="paymentMethod === 'cash'" x-collapse>
+                    <div class="space-y-2">
+                        <label class="text-sm font-medium text-slate-300">Uang Diterima (Rp)</label>
+                        <input type="number" x-model.number="cashReceived" class="w-full bg-slate-800 border border-slate-600 rounded-xl px-4 py-3 text-white font-bold text-lg focus:outline-none focus:ring-2 focus:ring-emerald-500" placeholder="0" min="0">
+                        
+                        <!-- Quick Cash Buttons -->
+                        <div class="flex gap-2 mt-2">
+                            <button @click="cashReceived = total" class="flex-1 py-1 px-2 bg-slate-700 hover:bg-slate-600 rounded border border-slate-600 text-xs text-slate-300">Uang Pas</button>
+                            <button @click="cashReceived = Math.ceil(total / 50000) * 50000" class="flex-1 py-1 px-2 bg-slate-700 hover:bg-slate-600 rounded border border-slate-600 text-xs text-slate-300">Bulat 50k</button>
+                            <button @click="cashReceived = Math.ceil(total / 100000) * 100000" class="flex-1 py-1 px-2 bg-slate-700 hover:bg-slate-600 rounded border border-slate-600 text-xs text-slate-300">Bulat 100k</button>
+                        </div>
+                    </div>
+
+                    <!-- Hitung Kembalian -->
+                    <div class="mt-4 p-3 rounded-lg flex justify-between items-center" :class="changeAmount >= 0 ? 'bg-slate-800 border-l-4 border-emerald-500' : 'bg-red-500/10 border-l-4 border-red-500'">
+                        <span class="text-sm text-slate-300" x-text="changeAmount >= 0 ? 'Kembalian:' : 'Uang Kurang:'"></span>
+                        <span class="font-bold" :class="changeAmount >= 0 ? 'text-emerald-400' : 'text-red-400'" x-text="formatRupiah(Math.abs(changeAmount))"></span>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="p-4 border-t border-slate-800 bg-slate-800/80 flex gap-3">
+                <button @click="isPaymentModalOpen = false" class="flex-1 py-3 px-4 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-medium transition-colors">
+                    Batal
+                </button>
+                <button @click="confirmPayment()" 
+                        :disabled="paymentMethod === 'cash' && changeAmount < 0"
+                        :class="(paymentMethod === 'cash' && changeAmount < 0) ? 'bg-slate-600 text-slate-400 cursor-not-allowed' : 'bg-emerald-500 hover:bg-emerald-400 text-white shadow-lg shadow-emerald-500/30'"
+                        class="flex-1 py-3 px-4 rounded-xl font-bold transition-all flex justify-center items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+                    Konfirmasi Transaksi
+                </button>
+            </div>
+            
+        </div>
+    </div>
+
+</div>
+
+<!-- Alpine.js State Logic -->
+<script>
+    document.addEventListener('alpine:init', () => {
+        Alpine.data('posSystem', () => ({
+            // Data produk dari backend (dikirim via Blade)
+            allProducts: [
+                @foreach($products as $product)
+                {
+                    id: {{ $product->id }},
+                    name: "{{ addslashes($product->name) }}",
+                    price: {{ $product->sell_price ?? 0 }},
+                    category_id: '{{ $product->category_id }}',
+                    // Ambil total qty dari relasi productStocks
+                    stock: {{ $product->productStocks->sum('qty') }}
+                },
+                @endforeach
+            ],
+            
+            searchQuery: '',
+            selectedCategory: 'all',
+            cart: [],
+            
+            // State untuk Modal Pembayaran
+            isPaymentModalOpen: false,
+            paymentMethod: 'cash',
+            cashReceived: 0,
+            customerId: '',
+            
+            // Computed property untuk filtering
+            get filteredProducts() {
+                return this.allProducts.filter(p => {
+                    const matchCategory = this.selectedCategory === 'all' || p.category_id == this.selectedCategory;
+                    const matchSearch = p.name.toLowerCase().includes(this.searchQuery.toLowerCase());
+                    return matchCategory && matchSearch;
+                });
+            },
+            
+            // Logika Keranjang
+            addToCart(product) {
+                if(product.stock <= 0) {
+                    Swal.fire({
+                        icon: 'error',
+                        title: 'Oops...',
+                        text: 'Stok produk habis!',
+                        toast: true,
+                        position: 'top-end',
+                        showConfirmButton: false,
+                        timer: 3000
+                    });
+                    return;
+                }
+                
+                const index = this.cart.findIndex(item => item.id === product.id);
+                if (index > -1) {
+                    // Jika stok memungkinkan untuk ditambah
+                    if(this.cart[index].quantity < product.stock) {
+                        this.cart[index].quantity++;
+                    } else {
+                        Swal.fire({
+                            icon: 'warning',
+                            title: 'Peringatan',
+                            text: 'Tidak dapat melebihi stok yang ada!',
+                            toast: true,
+                            position: 'top-end',
+                            showConfirmButton: false,
+                            timer: 3000
+                        });
+                    }
+                } else {
+                    this.cart.push({
+                        ...product,
+                        quantity: 1
+                    });
+                }
+            },
+            
+            removeFromCart(index) {
+                this.cart.splice(index, 1);
+            },
+            
+            updateQuantity(index, change) {
+                const item = this.cart[index];
+                const newQty = item.quantity + change;
+                
+                if (newQty > 0 && newQty <= item.stock) {
+                    item.quantity = newQty;
+                } else if (newQty === 0) {
+                    this.removeFromCart(index);
+                } else if (newQty > item.stock) {
+                     Swal.fire({
+                         icon: 'warning',
+                         title: 'Peringatan',
+                         text: 'Tidak dapat melebihi stok yang ada!',
+                         toast: true,
+                         position: 'top-end',
+                         showConfirmButton: false,
+                         timer: 3000
+                     });
+                }
+            },
+            
+            validateQuantity(index) {
+                let item = this.cart[index];
+                if(item.quantity < 1) item.quantity = 1;
+                if(item.quantity > item.stock) {
+                    item.quantity = item.stock;
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'Peringatan',
+                        text: 'Tidak dapat melebihi stok yang ada!',
+                        toast: true,
+                        position: 'top-end',
+                        showConfirmButton: false,
+                        timer: 3000
+                    });
+                }
+            },
+            
+            clearCart() {
+                Swal.fire({
+                    title: 'Kosongkan keranjang?',
+                    text: 'Semua item di keranjang akan dihapus!',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#ef4444',
+                    cancelButtonColor: '#94a3b8',
+                    confirmButtonText: 'Ya, Kosongkan!',
+                    cancelButtonText: 'Batal',
+                    scrollbarPadding: false,
+                    heightAuto: false,
+                    customClass: {
+                        popup: 'sa-popup-rounded shadow-xl',
+                        confirmButton: 'sa-btn-rounded',
+                        cancelButton: 'sa-btn-rounded'
+                    }
+                }).then((result) => {
+                    if (result.isConfirmed) {
+                        this.cart = [];
+                    }
+                });
+            },
+            
+            // Total & Pajak
+            get subtotal() {
+                return this.cart.reduce((total, item) => total + (item.price * item.quantity), 0);
+            },
+            
+            get total() {
+                return this.subtotal; 
+            },
+            
+            get changeAmount() {
+                return this.cashReceived - this.total;
+            },
+            
+            // Helpers
+            formatRupiah(amount) {
+                if (isNaN(amount)) return 'Rp 0';
+                return new Intl.NumberFormat('id-ID', {
+                    style: 'currency',
+                    currency: 'IDR',
+                    minimumFractionDigits: 0,
+                    maximumFractionDigits: 0
+                }).format(amount);
+            },
+            
+            // Aksi Bayar
+            processPayment() {
+                if(this.cart.length === 0) return;
+                
+                // Reset form state and open modal
+                this.paymentMethod = 'cash';
+                this.cashReceived = this.total; // Default cash == total
+                this.isPaymentModalOpen = true;
+            },
+            
+            async confirmPayment() {
+                if (this.paymentMethod === 'cash' && this.changeAmount < 0) {
+                    Swal.fire({
+                        icon: 'error',
+                        title: 'Pembayaran Gagal',
+                        text: 'Uang tunai yang diterima tidak cukup!',
+                        confirmButtonColor: '#10b981',
+                        scrollbarPadding: false,
+                        heightAuto: false,
+                        customClass: { popup: 'sa-popup-rounded shadow-xl', confirmButton: 'sa-btn-rounded' }
+                    });
+                    return;
+                }
+                
+                // Siapkan data transaksi sesuai dengan validasi TransactionController
+                const transactionData = {
+                    idempotency_key: 'POS-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+                    payment_method: this.paymentMethod,
+                    customer_id: this.customerId ? this.customerId : null,
+                    items: this.cart.map(item => ({
+                        product_id: item.id,
+                        qty: item.quantity,
+                        buy_price: item.price * 0.8, // Asumsi HPP 80% dari harga jual untuk simulasi margin
+                        sell_price: item.price
+                    }))
+                };
+
+                try {
+                    const response = await fetch('{{ route("checkout") }}', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                            'Accept': 'application/json'
+                        },
+                        body: JSON.stringify(transactionData)
+                    });
+
+                    const result = await response.json();
+
+                    if (response.ok && result.success) {
+                        // Membuka struk di window/tab baru
+                        window.open(`/transactions/${result.data.id}/receipt`, '_blank', 'width=400,height=600');
+                        
+                        Swal.fire({
+                            icon: 'success',
+                            title: 'Transaksi Berhasil!',
+                            html: `<p class="text-sm text-slate-500 mb-1">Kembalian Pelanggan:</p><p class="text-2xl font-bold text-emerald-500">${this.formatRupiah(this.changeAmount)}</p>`,
+                            confirmButtonColor: '#10b981',
+                            confirmButtonText: 'Selesai',
+                            scrollbarPadding: false,
+                            heightAuto: false,
+                            customClass: { popup: 'sa-popup-rounded shadow-xl', confirmButton: 'sa-btn-rounded' }
+                        });
+                        
+                        // Reset keranjang setelah sukses
+                        this.cart = [];
+                        this.isPaymentModalOpen = false;
+                        this.searchQuery = '';
+                        this.customerId = '';
+                    } else {
+                        Swal.fire({
+                            icon: 'error',
+                            title: 'Transaksi Gagal',
+                            text: result.message || 'Terjadi kesalahan pada server.',
+                            confirmButtonColor: '#ef4444',
+                            scrollbarPadding: false,
+                            heightAuto: false,
+                            customClass: { popup: 'sa-popup-rounded shadow-xl', confirmButton: 'sa-btn-rounded' }
+                        });
+                    }
+                } catch (error) {
+                    console.error('Error Checkout:', error);
+                    Swal.fire({
+                        icon: 'error',
+                        title: 'Kesalahan Sistem',
+                        text: 'Terjadi kesalahan jaringan atau server gagal merespons.',
+                        confirmButtonColor: '#ef4444',
+                        scrollbarPadding: false,
+                        heightAuto: false,
+                        customClass: { popup: 'sa-popup-rounded shadow-xl', confirmButton: 'sa-btn-rounded' }
+                    });
+                }
+            }
+        }))
+    })
+</script>
+@endsection
+
