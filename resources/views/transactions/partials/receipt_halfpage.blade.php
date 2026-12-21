@@ -10,6 +10,7 @@ foreach($transaction->items as $idx => $it) {
         'idx' => $idx + 1,
         'kode' => $it->product->sku ?? '',
         'nama' => $it->product->name ?? 'Produk Terhapus',
+        'modifiers' => $it->modifiers_summary ?: null,
         'notes' => $it->notes ?? null,
         'qty' => rtrim(rtrim(number_format($it->qty, 3, '.', ''), '0'), '.') . ' ' . ($it->product->unit->name ?? 'PCS'),
         'harga' => $it->sell_price_snapshot,
@@ -216,6 +217,9 @@ $carry = 0;
                 <td class="c-kode">{{ $r['kode'] }}</td>
                 <td class="c-nama">
                     {{ $r['nama'] }}
+                    @if(!empty($r['modifiers']))
+                        <div style="font-size: 7.5pt; color: #111;">+ {{ $r['modifiers'] }}</div>
+                    @endif
                     @if(!empty($r['notes']))
                         <div style="font-size: 7.5pt; color: #444; font-style: italic;">* {{ $r['notes'] }}</div>
                     @endif

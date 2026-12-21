@@ -21,17 +21,32 @@ Route::middleware(['auth', 'force_password_change'])->group(function () {
     // Hak Akses: Semua Karyawan (Owner, Admin Toko, Kasir)
     Route::middleware(['role:Owner|Admin Toko|Kasir'])->group(function () {
         Route::get('/pos', [PosController::class, 'index'])->name('pos.index');
-        
+        Route::get('/tables', [\App\Http\Controllers\DiningTableController::class, 'index'])->name('tables.index');
+        Route::patch('/tables/{diningTable}/status', [\App\Http\Controllers\DiningTableController::class, 'updateStatus'])->name('tables.status');
+
         Route::middleware('throttle:30,1')->group(function () {
             Route::get('/api/pos/products', [PosController::class, 'getProducts'])->name('api.pos.products');
             Route::get('/api/pos/stock-sync', [PosController::class, 'syncStock'])->name('api.pos.stock-sync');
         });
-        
+
+        // API Denah Meja & Open Bill (POS Live Sync)
+        Route::get('/api/pos/tables', [\App\Http\Controllers\DiningTableController::class, 'apiIndex'])->name('api.pos.tables.index');
+        Route::get('/api/pos/open-bills', [\App\Http\Controllers\OpenBillController::class, 'index'])->name('api.pos.open-bills.index');
+        Route::post('/api/pos/open-bills', [\App\Http\Controllers\OpenBillController::class, 'store'])->name('api.pos.open-bills.store');
+        Route::get('/api/pos/open-bills/{openBill}', [\App\Http\Controllers\OpenBillController::class, 'show'])->name('api.pos.open-bills.show');
+        Route::delete('/api/pos/open-bills/{openBill}', [\App\Http\Controllers\OpenBillController::class, 'destroy'])->name('api.pos.open-bills.destroy');
+
+        // Struk Dapur / Kitchen Checker (Open Bill & Transaksi)
+        Route::get('/open-bills/{openBill}/kitchen-ticket', [\App\Http\Controllers\OpenBillController::class, 'kitchenTicket'])->name('open-bills.kitchen-ticket');
+        Route::get('/open-bills/{openBill}/raw-kitchen-ticket', [\App\Http\Controllers\OpenBillController::class, 'rawKitchenTicket'])->name('open-bills.raw-kitchen-ticket');
+
         Route::post('/checkout', [\App\Http\Controllers\TransactionController::class, 'checkout'])->name('checkout');
         Route::get('/transactions', [\App\Http\Controllers\TransactionController::class, 'index'])->name('transactions.index');
         Route::get('/transactions/export', [\App\Http\Controllers\TransactionController::class, 'export'])->name('transactions.export');
         Route::get('/transactions/{transaction}/receipt', [\App\Http\Controllers\TransactionController::class, 'receipt'])->name('transactions.receipt');
         Route::get('/transactions/{transaction}/raw-receipt', [\App\Http\Controllers\TransactionController::class, 'rawReceipt'])->name('transactions.raw-receipt');
+        Route::get('/transactions/{transaction}/kitchen-ticket', [\App\Http\Controllers\TransactionController::class, 'kitchenTicket'])->name('transactions.kitchen-ticket');
+        Route::get('/transactions/{transaction}/raw-kitchen-ticket', [\App\Http\Controllers\TransactionController::class, 'rawKitchenTicket'])->name('transactions.raw-kitchen-ticket');
     });
 
     // Hak Akses Khusus: Owner & Admin Toko
@@ -65,6 +80,16 @@ Route::middleware(['auth', 'force_password_change'])->group(function () {
         Route::resource('categories', \App\Http\Controllers\CategoryController::class)->except(['create', 'show', 'edit']);
         Route::resource('units', \App\Http\Controllers\UnitController::class)->except(['create', 'show', 'edit']);
         Route::resource('customers', \App\Http\Controllers\CustomerController::class)->except(['create', 'edit']);
+
+        // Master Data F&B: Varian/Topping & Denah Meja
+        Route::get('/modifiers', [\App\Http\Controllers\ModifierController::class, 'index'])->name('modifiers.index');
+        Route::post('/modifiers', [\App\Http\Controllers\ModifierController::class, 'store'])->name('modifiers.store');
+        Route::put('/modifiers/{modifierGroup}', [\App\Http\Controllers\ModifierController::class, 'update'])->name('modifiers.update');
+        Route::delete('/modifiers/{modifierGroup}', [\App\Http\Controllers\ModifierController::class, 'destroy'])->name('modifiers.destroy');
+
+        Route::post('/tables', [\App\Http\Controllers\DiningTableController::class, 'store'])->name('tables.store');
+        Route::put('/tables/{diningTable}', [\App\Http\Controllers\DiningTableController::class, 'update'])->name('tables.update');
+        Route::delete('/tables/{diningTable}', [\App\Http\Controllers\DiningTableController::class, 'destroy'])->name('tables.destroy');
         
         // Manajemen Stok
         Route::get('/stock', [\App\Http\Controllers\StockController::class, 'index'])->name('stock.index');

@@ -16,6 +16,7 @@ class Transaction extends Model
         'user_id',
         'customer_id',
         'order_type',
+        'dining_table_id',
         'table_number',
         'guest_name',
         'receipt_number',
@@ -32,6 +33,11 @@ class Transaction extends Model
         'store_bank_account_id',
         'status',
     ];
+
+    public function diningTable(): BelongsTo
+    {
+        return $this->belongsTo(DiningTable::class);
+    }
 
     public function shift(): BelongsTo
     {

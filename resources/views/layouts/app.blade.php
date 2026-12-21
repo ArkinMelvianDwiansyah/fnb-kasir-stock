@@ -124,6 +124,17 @@
                         @endif
                     </a>
 
+                    <a href="{{ route('tables.index') }}"
+                       :class="sidebarCompact ? 'lg:justify-center lg:px-0 lg:w-9 lg:h-9 lg:mx-auto' : 'gap-2.5 px-3 py-1.5'"
+                       class="relative flex items-center rounded-xl text-[13px] transition-colors {{ request()->routeIs('tables.*') ? 'bg-sky-50 text-slate-900 font-semibold border border-sky-200/80' : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 font-medium' }}"
+                       title="Denah Meja">
+                        <svg class="w-4 h-4 shrink-0 {{ request()->routeIs('tables.*') ? 'text-sky-600' : 'text-slate-500' }}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="2"/><path d="M5 10v10"/><path d="M19 10v10"/><path d="M9 14h6"/></svg>
+                        <span x-show="!sidebarCompact" class="truncate">Denah Meja</span>
+                        @if(request()->routeIs('tables.*'))
+                            <span x-show="!sidebarCompact" class="absolute right-2 w-1 h-4 rounded-full bg-sky-500"></span>
+                        @endif
+                    </a>
+
                     <a href="{{ route('transactions.index') }}"
                        :class="sidebarCompact ? 'lg:justify-center lg:px-0 lg:w-9 lg:h-9 lg:mx-auto' : 'gap-2.5 px-3 py-1.5'"
                        class="relative flex items-center rounded-xl text-[13px] transition-colors {{ request()->routeIs('transactions.*') ? 'bg-sky-50 text-slate-900 font-semibold border border-sky-200/80' : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 font-medium' }}"
@@ -164,6 +175,17 @@
                         <svg class="w-4 h-4 shrink-0 {{ request()->routeIs('products.*') ? 'text-sky-600' : 'text-slate-500' }}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
                         <span x-show="!sidebarCompact" class="truncate">Kelola Menu</span>
                         @if(request()->routeIs('products.*'))
+                            <span x-show="!sidebarCompact" class="absolute right-2 w-1 h-4 rounded-full bg-sky-500"></span>
+                        @endif
+                    </a>
+
+                    <a href="{{ route('modifiers.index') }}"
+                       :class="sidebarCompact ? 'lg:justify-center lg:px-0 lg:w-9 lg:h-9 lg:mx-auto' : 'gap-2.5 px-3 py-1.5'"
+                       class="relative flex items-center rounded-xl text-[13px] transition-colors {{ request()->routeIs('modifiers.*') ? 'bg-sky-50 text-slate-900 font-semibold border border-sky-200/80' : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 font-medium' }}"
+                       title="Varian & Topping">
+                        <svg class="w-4 h-4 shrink-0 {{ request()->routeIs('modifiers.*') ? 'text-sky-600' : 'text-slate-500' }}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="11" cy="18" r="2"/></svg>
+                        <span x-show="!sidebarCompact" class="truncate">Varian &amp; Topping</span>
+                        @if(request()->routeIs('modifiers.*'))
                             <span x-show="!sidebarCompact" class="absolute right-2 w-1 h-4 rounded-full bg-sky-500"></span>
                         @endif
                     </a>

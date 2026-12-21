@@ -16,8 +16,28 @@ class TransactionItem extends Model
         'buy_price_snapshot',
         'sell_price_snapshot',
         'subtotal',
+        'modifiers_json',
+        'modifiers_total',
         'notes',
     ];
+
+    protected $casts = [
+        'modifiers_json' => 'array',
+        'modifiers_total' => 'decimal:0',
+    ];
+
+    public function getModifiersSummaryAttribute(): string
+    {
+        $mods = $this->modifiers_json;
+        if (! is_array($mods) || count($mods) === 0) {
+            return '';
+        }
+
+        return collect($mods)
+            ->pluck('option_name')
+            ->filter()
+            ->implode(', ');
+    }
 
     public function transaction(): BelongsTo
     {

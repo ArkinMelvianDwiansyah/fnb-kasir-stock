@@ -15,11 +15,14 @@ Dokumen ini merangkum arsitektur dan status terkini repository **F&B Kasir & Sto
 ---
 
 ## 2. Fitur Inti yang Aktif
-- **Layar Kasir F&B (`/pos`):** Fullscreen clean workspace, kartu menu berfoto, filter kategori berikon SVG (`App\Support\CategoryIcon`), segmented switcher **Dine-In / Takeaway / Delivery**, input **Nama Tamu**, **No. Meja** (otomatis hanya untuk Dine-In), **Catatan per Item** + quick tags, **Biaya Packaging / Delivery** (`shipping_cost`), diskon, pajak global, dan pembayaran Tunai / QRIS / Transfer Multi-Rekening.
+- **Layar Kasir F&B (`/pos`):** Fullscreen clean workspace, kartu menu berfoto, filter kategori berikon SVG (`App\Support\CategoryIcon`), segmented switcher **Dine-In / Takeaway / Delivery**, pemilih **Denah Meja** & **Open Bill** langsung dari top bar, **Varian & Topping (Modifier)** modal per menu, **Catatan per Item** + quick tags, **Biaya Packaging / Delivery** (`shipping_cost`), **Struk Dapur / Kitchen Checker**, diskon, pajak global, dan pembayaran Tunai / QRIS / Transfer Multi-Rekening.
+- **Open Bill / Hold Order & Struk Dapur:** Simpan tagihan berjalan per meja (`open_bills`), tambah pesanan menyusul, cetak tiket khusus dapur (`TAMBAHAN DAPUR` untuk item baru atau cetak penuh via Browser/QZ/RawBT tanpa harga), dan lunasi saat tamu selesai.
+- **Denah Meja (`/tables`):** Pantau status meja `Kosong`, `Terisi (Open Bill)`, dan `Reservasi` lintas zona (`Indoor`, `Outdoor`, `VIP`, `Bar`), kelola daftar meja (Owner/Admin Toko), serta buka tagihan atau cetak dapur langsung dari kartu meja.
+- **Varian & Topping (`/modifiers`):** Kelola grup varian (`Single` / `Multiple`, `Wajib` / `Opsional`) dan tambahan harga (`price_delta`) seperti *Hot/Ice*, *Regular/Large*, *Extra Shot*, *Oat Milk*, dan *Level Pedas*, terhubung langsung ke menu & validasi harga server-side.
 - **Bento Dashboard (`/dashboard`):** KPI Pendapatan (+ Packaging/Delivery), Total Order, Porsi Terjual, Stok Menipis, Tren Penjualan (mode Batang kapsul & Kurva spline), 5 Menu Terlaris berfoto, Jam Sibuk 24 jam + ringkasan 4 shift, Metode Pembayaran, **Komposisi Tipe Order (`Dine-In`, `Takeaway`, `Delivery`)**, dan Order Terbaru.
-- **Riwayat Order & Struk (`/transactions`):** Filter tipe order (`Dine-In`, `Takeaway`, `Delivery`), metode bayar, ekspor CSV, serta cetak struk thermal 58/80/100mm, halfpage, QZ Tray, & RawBT dengan detail tipe order, meja, tamu, catatan item, dan biaya Packaging/Delivery.
+- **Riwayat Order & Struk (`/transactions`):** Filter tipe order (`Dine-In`, `Takeaway`, `Delivery`), metode bayar, ekspor CSV, serta cetak struk thermal 58/80/100mm, halfpage, QZ Tray, RawBT, dan **Struk Dapur** dengan detail tipe order, meja, tamu, varian/topping, catatan item, dan biaya Packaging/Delivery.
 - **TV Monitor Bento (`/owner-display`):** Pantauan real-time KPI, tren 7 hari, 3 panel stok (*auto-scroll* + modal detail), ticker aktivitas live, serta pilihan tampilan (Bento Light, Executive Dark, AMOLED Night, Deep Ocean) & layout.
-- **Backoffice & Keamanan:** Kelola Menu berfoto, Kategori berikon, Satuan, Stok Bahan + Riwayat + Stock Opname terjadwal, Import/Export Excel, Laporan Penjualan, Pengaturan Sistem (Bento Navigation Dock), Manajemen Karyawan (`Owner`), Log Aktivitas (`Owner`), dan Backup Database Privat (`Owner`).
+- **Backoffice & Keamanan:** Kelola Menu berfoto & varian, Kategori berikon, Satuan, Stok Bahan + Riwayat + Stock Opname terjadwal, Import/Export Excel, Laporan Penjualan, Pengaturan Sistem (Bento Navigation Dock), Manajemen Karyawan (`Owner`), Log Aktivitas (`Owner`), dan Backup Database Privat (`Owner`).
 
 ---
 
@@ -31,12 +34,12 @@ Menjalankan `php artisan migrate --force --seed` otomatis membuat outlet **`Tave
 
 ---
 
-## 4. Roadmap Pengembangan F&B Berikutnya (Opsional)
-Karena codebase sudah terpisah bersih dari Retail, fitur lanjutan F&B yang siap dibangun berikutnya tanpa bentrok:
-1. **Open Bill / Hold Order** (simpan tagihan meja sebelum pembayaran akhir).
-2. **Cetak Struk Dapur / Kitchen Checker** (terpisah dari struk pembayaran tamu).
-3. **Varian & Topping (Modifier)** per item menu (misal: ukuran Regular/Large, extra shot, oat milk).
-4. **Denah Meja** & status meja terisi/kosong.
+## 4. Status Roadmap F&B
+Keempat fitur utama operasional Cafe & Resto telah selesai diimplementasikan dan terverifikasi penuh:
+1. **Open Bill / Hold Order** — Selesai (`open_bills`, `open_bill_items`, terintegrasi di `/pos` & `/tables`).
+2. **Cetak Struk Dapur / Kitchen Checker** — Selesai (Browser 58/80mm, QZ Tray, RawBT + deteksi item tambahan otomatis).
+3. **Varian & Topping (Modifier)** — Selesai (`/modifiers`, form `/products`, modal POS, & server-side pricing).
+4. **Denah Meja** — Selesai (`/tables` + modal floor plan real-time di `/pos`).
 
 ---
 

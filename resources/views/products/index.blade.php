@@ -16,6 +16,7 @@
     formPriceFormatted: '{{ old('sell_price') ? number_format(old('sell_price'), 0, '', '') : '' }}',
     formCategoryId: '{{ addslashes(old('category_id', '')) }}',
     formUnitId: '{{ addslashes(old('unit_id', '')) }}',
+    formModifierGroupIds: @json(collect(old('modifier_group_ids', []))->map(fn ($id) => (string) $id)->values()),
     formPhotoPreview: '',
     formRemovePhoto: false,
     photoBlobUrl: null,
@@ -31,6 +32,7 @@
         this.formPriceFormatted = '';
         this.formCategoryId = '';
         this.formUnitId = '';
+        this.formModifierGroupIds = [];
         this.clearPhotoState(false);
         this.isModalOpen = true;
         this.isSubmitting = false;
@@ -46,6 +48,7 @@
         this.formPriceFormatted = product.sell_price ? new Intl.NumberFormat('id-ID').format(product.sell_price) : '';
         this.formCategoryId = product.category_id;
         this.formUnitId = product.unit_id;
+        this.formModifierGroupIds = (product.modifier_groups || []).map(g => String(g.id));
         this.clearPhotoState(false);
         this.formPhotoPreview = product.photo_url || '';
         this.isModalOpen = true;
@@ -165,7 +168,14 @@
                                     @endif
                                     <div class="min-w-0">
                                         <p class="font-bold text-slate-900">{{ $product->name }}</p>
-                                        <p class="text-xs text-slate-500 mt-0.5">SKU: {{ $product->sku }}</p>
+                                        <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                            <span class="text-xs text-slate-500">SKU: {{ $product->sku }}</span>
+                                            @if($product->modifierGroups->count() > 0)
+                                                <span class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200/80 text-[10.5px] font-semibold">
+                                                    {{ $product->modifierGroups->count() }} Varian
+                                                </span>
+                                            @endif
+                                        </div>
                                     </div>
                                 </div>
                             </td>
@@ -243,6 +253,7 @@
                 <input type="hidden" name="_method" value="PUT" x-bind:disabled="modalMode == 'add'">
                 <input type="hidden" name="id" x-bind:value="editId">
                 <input type="hidden" name="remove_photo" :value="formRemovePhoto ? '1' : '0'">
+                <input type="hidden" name="sync_modifiers" value="1">
 
                 <div class="space-y-4">
                     <div>
@@ -320,6 +331,26 @@
                             </select>
                         </div>
                     </div>
+
+                    @if(isset($modifierGroups) && $modifierGroups->count() > 0)
+                    <div>
+                        <div class="flex justify-between items-center mb-1.5">
+                            <label class="block text-sm font-semibold text-slate-700">Varian &amp; Topping (Modifier)</label>
+                            <a href="{{ route('modifiers.index') }}" class="text-xs text-sky-600 font-semibold">+ Kelola Varian</a>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 rounded-xl border border-slate-200 bg-[#F8FAFC]">
+                            @foreach($modifierGroups as $mg)
+                            <label class="inline-flex items-start gap-2 text-xs text-slate-700 cursor-pointer">
+                                <input type="checkbox" name="modifier_group_ids[]" value="{{ $mg->id }}" x-model="formModifierGroupIds" class="w-4 h-4 mt-0.5 rounded border-slate-300 text-sky-600 focus:ring-sky-500">
+                                <span>
+                                    <strong class="block text-slate-800">{{ $mg->name }}</strong>
+                                    <span class="text-[11px] text-slate-500">{{ $mg->options->pluck('name')->take(3)->implode(', ') }}{{ $mg->options->count() > 3 ? '...' : '' }}</span>
+                                </span>
+                            </label>
+                            @endforeach
+                        </div>
+                    </div>
+                    @endif
                 </div>
 
                 <div class="mt-6 pt-4 border-t border-slate-100 flex justify-end gap-2.5">

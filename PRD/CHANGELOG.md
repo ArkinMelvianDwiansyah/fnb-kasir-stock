@@ -2,6 +2,15 @@
 
 Semua perubahan penting pada proyek **F&B Kasir & Stock** didokumentasikan di file ini.
 
+## [2.1.0] - 2026-12-21
+
+### Ditambahkan
+- **Open Bill / Hold Order (`open_bills`, `open_bill_items`):** Simpan pesanan per meja atau takeaway/delivery sebelum bayar, muat kembali ke kasir untuk tambah item menyusul, batalkan bill, dan selesaikan pembayaran secara atomik melalui `TransactionService::processCheckout()` sambil otomatis membebaskan meja.
+- **Struk Dapur / Kitchen Checker:** Cetak daftar pesanan tanpa harga khusus dapur/barista (58mm/80mm Browser, QZ Tray, RawBT) dari Open Bill maupun Transaksi selesai, mendukung pelacakan `printed_qty` sehingga pesanan tambahan otomatis mencetak **TAMBAHAN DAPUR** hanya untuk item baru beserta varian & catatan (`Less Ice`, `Pedas`, dll.).
+- **Varian & Topping / Modifier (`modifier_groups`, `modifier_options`, `product_modifier_group`):** Manajemen penuh grup varian single/multiple (`/modifiers` & form `/products`), modal pemilih varian cepat di POS, validasi serta perhitungan harga tambahan 100% di server (`ModifierPricingService`), dan tampilan varian di struk pelanggan & struk dapur.
+- **Denah Meja (`dining_tables`, `/tables`):** Pemantauan visual status meja lintas zona (`Indoor`, `Outdoor`, `VIP`, `Bar`) secara real-time (`Kosong`, `Terisi` dengan info tamu/durasi/tagihan berjalan, `Reservasi`), tombol pintas langsung ke kasir & struk dapur, CRUD meja untuk Owner/Admin Toko, serta Floor Plan Picker terintegrasi langsung di POS.
+- **Demo Seeder & Test Regresi:** `FnbDemoSeeder` kini otomatis membuat 4 grup varian/topping (`Suhu`, `Ukuran`, `Topping & Susu`, `Level Pedas & Saus`) dan 12 meja lintas zona; dilindungi test regresi `FnbWorkflowFeaturesTest`.
+
 ## [2.0.0] - 2026-12-21
 
 ### Ditambahkan

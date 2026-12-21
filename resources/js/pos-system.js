@@ -2,10 +2,12 @@ export function registerPosSystem(Alpine) {
     Alpine.data('posSystem', (inlineConfig = null) => {
         const config = { ...(window.__POS_CONFIG__ || {}), ...(inlineConfig || {}) };
         const routes = config.routes || {};
-        const defaultOrderType = config.defaultOrderType ?? '';
+        const defaultOrderType = config.defaultOrderType ?? 'dine_in';
 
         return {
             allProducts: Array.isArray(config.allProducts) ? config.allProducts : [],
+            diningTables: Array.isArray(config.diningTables) ? config.diningTables : [],
+            openBills: Array.isArray(config.openBills) ? config.openBills : [],
 
             defaultPrintMethod: config.defaultPrintMethod || 'browser',
             autoPrint: Boolean(config.autoPrint),
@@ -27,13 +29,32 @@ export function registerPosSystem(Alpine) {
             customerId: '',
             selectedBankAccountId: config.primaryBankAccountId ?? null,
 
-            // F&B Light Fields
+            // F&B Order Context
             orderType: defaultOrderType,
+            diningTableId: null,
             tableNumber: '',
             guestName: '',
             editingNoteIndex: null,
             noteDraft: '',
             quickNoteTags: ['Less Ice', 'Less Sugar', 'Normal', 'Hangat', 'Pedas', 'Pisah Kuah'],
+
+            // Active Open Bill Context
+            activeOpenBillId: null,
+            activeOpenBillNumber: '',
+            activeOpenBillKitchenCount: 0,
+            isSavingBill: false,
+
+            // Modals: Modifiers, Open Bills, Dining Tables
+            modifierModalOpen: false,
+            modifierProduct: null,
+            modifierSelectedByGroup: {},
+            modifierQty: 1,
+            modifierNote: '',
+            modifierEditCartIndex: null,
+
+            openBillsModalOpen: false,
+            tableModalOpen: false,
+            selectedTableZone: 'all',
 
             showDiscount: false,
             discountType: 'nominal',
@@ -50,6 +71,15 @@ export function registerPosSystem(Alpine) {
 
             perPage: String(config.defaultPerPage || '20'),
             currentPage: 1,
+
+            escapeHtml(str) {
+                return String(str ?? '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#039;');
+            },
 
             async refreshProducts(isAuto = false) {
                 if (this.isRefreshing) return;
@@ -84,19 +114,20 @@ export function registerPosSystem(Alpine) {
                             if (updatedProduct) {
                                 cartItem.stock = updatedProduct.stock;
                                 if (!isAuto) {
-                                    cartItem.price = cartItem.sale_unit === 'alt'
-                                        ? updatedProduct.alt_sell_price
-                                        : updatedProduct.price;
+                                    cartItem.base_price = Number(updatedProduct.price || 0);
+                                    cartItem.price = cartItem.base_price + Number(cartItem.modifiers_total || 0);
                                 }
                             }
                         });
 
+                        await this.refreshFloorAndBills();
+
                         if (!isAuto) {
-                            await new Promise((r) => setTimeout(r, 600));
+                            await new Promise((r) => setTimeout(r, 400));
 
                             Swal.fire({
                                 icon: 'success',
-                                title: 'Stok Diperbarui',
+                                title: 'Stok & Meja Diperbarui',
                                 toast: true,
                                 position: 'top-end',
                                 showConfirmButton: false,
@@ -122,6 +153,31 @@ export function registerPosSystem(Alpine) {
                 }
             },
 
+            async refreshFloorAndBills() {
+                try {
+                    const [tablesRes, billsRes] = await Promise.all([
+                        routes.diningTables ? fetch(routes.diningTables, { headers: { 'Accept': 'application/json' } }) : Promise.resolve(null),
+                        routes.openBills ? fetch(routes.openBills, { headers: { 'Accept': 'application/json' } }) : Promise.resolve(null),
+                    ]);
+
+                    if (tablesRes && tablesRes.ok) {
+                        const tablesJson = await tablesRes.json();
+                        if (tablesJson.success && Array.isArray(tablesJson.data)) {
+                            this.diningTables = tablesJson.data;
+                        }
+                    }
+
+                    if (billsRes && billsRes.ok) {
+                        const billsJson = await billsRes.json();
+                        if (billsJson.success && Array.isArray(billsJson.data)) {
+                            this.openBills = billsJson.data;
+                        }
+                    }
+                } catch (e) {
+                    console.error('Gagal sinkronisasi meja/open bill', e);
+                }
+            },
+
             init() {
                 window.posInstance = this;
 
@@ -137,8 +193,29 @@ export function registerPosSystem(Alpine) {
                 this.$watch('customerId', () => { this.pendingIdempotencyKey = null; });
                 this.$watch('selectedBankAccountId', () => { this.pendingIdempotencyKey = null; });
                 this.$watch('orderType', () => { this.pendingIdempotencyKey = null; });
+                this.$watch('diningTableId', () => { this.pendingIdempotencyKey = null; });
                 this.$watch('tableNumber', () => { this.pendingIdempotencyKey = null; });
                 this.$watch('guestName', () => { this.pendingIdempotencyKey = null; });
+                this.$watch('activeOpenBillId', () => { this.pendingIdempotencyKey = null; });
+
+                // Handle deep link from Denah Meja (?bill_id=... or ?table_id=...)
+                if (config.initialBillId) {
+                    const targetBill = this.openBills.find((b) => Number(b.id) === Number(config.initialBillId));
+                    if (targetBill) {
+                        this.applyOpenBillToCart(targetBill);
+                    } else {
+                        this.loadOpenBill(config.initialBillId);
+                    }
+                } else if (config.initialTableId) {
+                    const targetTable = this.diningTables.find((t) => Number(t.id) === Number(config.initialTableId));
+                    if (targetTable) {
+                        if (targetTable.active_open_bill) {
+                            this.loadOpenBill(targetTable.active_open_bill.id);
+                        } else {
+                            this.selectDiningTable(targetTable);
+                        }
+                    }
+                }
 
                 document.addEventListener('visibilitychange', () => {
                     if (document.hidden) {
@@ -165,6 +242,20 @@ export function registerPosSystem(Alpine) {
                 }
             },
 
+            get tableZones() {
+                const zones = [...new Set(this.diningTables.map((t) => t.zone).filter(Boolean))];
+                return ['all', ...zones];
+            },
+
+            get filteredTables() {
+                if (this.selectedTableZone === 'all') return this.diningTables;
+                return this.diningTables.filter((t) => t.zone === this.selectedTableZone);
+            },
+
+            get occupiedTablesCount() {
+                return this.diningTables.filter((t) => t.status === 'occupied').length;
+            },
+
             get filteredProducts() {
                 const q = this.searchQuery.trim().toLowerCase();
                 return this.allProducts.filter((p) => {
@@ -185,8 +276,237 @@ export function registerPosSystem(Alpine) {
                     (p.sku && p.sku.toLowerCase() === q)
                 );
                 if (exact && exact.stock > 0) {
-                    this.addToCart(exact, 'base');
+                    this.handleProductClick(exact);
                     this.searchQuery = '';
+                }
+            },
+
+            handleProductClick(product) {
+                if (!product || Number(product.stock) <= 0) return;
+
+                if (Array.isArray(product.modifier_groups) && product.modifier_groups.length > 0) {
+                    this.openModifierModal(product);
+                    return;
+                }
+
+                this.addToCart(product, 'base');
+            },
+
+            openModifierModal(product, editCartIndex = null) {
+                this.modifierProduct = product;
+                this.modifierEditCartIndex = editCartIndex;
+                const initialSelections = {};
+
+                if (editCartIndex !== null && this.cart[editCartIndex]) {
+                    const existing = this.cart[editCartIndex];
+                    this.modifierQty = Number(existing.quantity || 1);
+                    this.modifierNote = existing.notes || '';
+                    const existingOptionIds = new Set((existing.modifier_option_ids || []).map(Number));
+
+                    (product.modifier_groups || []).forEach((group) => {
+                        if (group.selection_type === 'single') {
+                            const matched = (group.options || []).find((o) => existingOptionIds.has(Number(o.id)));
+                            initialSelections[group.id] = matched ? Number(matched.id) : null;
+                        } else {
+                            initialSelections[group.id] = (group.options || [])
+                                .filter((o) => existingOptionIds.has(Number(o.id)))
+                                .map((o) => Number(o.id));
+                        }
+                    });
+                } else {
+                    this.modifierQty = 1;
+                    this.modifierNote = '';
+                    (product.modifier_groups || []).forEach((group) => {
+                        if (group.selection_type === 'single') {
+                            initialSelections[group.id] = group.is_required && group.options.length > 0
+                                ? Number(group.options[0].id)
+                                : null;
+                        } else {
+                            initialSelections[group.id] = [];
+                        }
+                    });
+                }
+
+                this.modifierSelectedByGroup = initialSelections;
+                this.modifierModalOpen = true;
+            },
+
+            closeModifierModal() {
+                this.modifierModalOpen = false;
+                this.modifierProduct = null;
+                this.modifierSelectedByGroup = {};
+                this.modifierQty = 1;
+                this.modifierNote = '';
+                this.modifierEditCartIndex = null;
+            },
+
+            toggleModifierOption(group, optionId) {
+                const numericId = Number(optionId);
+                if (group.selection_type === 'single') {
+                    if (this.modifierSelectedByGroup[group.id] === numericId && !group.is_required) {
+                        this.modifierSelectedByGroup[group.id] = null;
+                    } else {
+                        this.modifierSelectedByGroup[group.id] = numericId;
+                    }
+                } else {
+                    const current = Array.isArray(this.modifierSelectedByGroup[group.id])
+                        ? [...this.modifierSelectedByGroup[group.id]]
+                        : [];
+                    const idx = current.indexOf(numericId);
+                    if (idx > -1) {
+                        current.splice(idx, 1);
+                    } else {
+                        current.push(numericId);
+                    }
+                    this.modifierSelectedByGroup[group.id] = current;
+                }
+            },
+
+            isModifierOptionSelected(group, optionId) {
+                const numericId = Number(optionId);
+                if (group.selection_type === 'single') {
+                    return Number(this.modifierSelectedByGroup[group.id]) === numericId;
+                }
+                return Array.isArray(this.modifierSelectedByGroup[group.id])
+                    && this.modifierSelectedByGroup[group.id].includes(numericId);
+            },
+
+            toggleModifierQuickNote(tag) {
+                const current = (this.modifierNote || '')
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+                const idx = current.findIndex((t) => t.toLowerCase() === tag.toLowerCase());
+                if (idx > -1) {
+                    current.splice(idx, 1);
+                } else {
+                    current.push(tag);
+                }
+                this.modifierNote = current.join(', ');
+            },
+
+            hasModifierQuickNote(tag) {
+                return (this.modifierNote || '')
+                    .split(',')
+                    .some((s) => s.trim().toLowerCase() === tag.toLowerCase());
+            },
+
+            get selectedModifierDetails() {
+                if (!this.modifierProduct) return [];
+                const details = [];
+                (this.modifierProduct.modifier_groups || []).forEach((group) => {
+                    const sel = this.modifierSelectedByGroup[group.id];
+                    const ids = group.selection_type === 'single'
+                        ? (sel ? [Number(sel)] : [])
+                        : (Array.isArray(sel) ? sel.map(Number) : []);
+
+                    (group.options || []).forEach((opt) => {
+                        if (ids.includes(Number(opt.id))) {
+                            details.push({
+                                group_id: group.id,
+                                group_name: group.name,
+                                option_id: Number(opt.id),
+                                option_name: opt.name,
+                                price_delta: Number(opt.price_delta || 0),
+                            });
+                        }
+                    });
+                });
+                return details;
+            },
+
+            get modifierModalUnitPrice() {
+                if (!this.modifierProduct) return 0;
+                const delta = this.selectedModifierDetails.reduce((sum, m) => sum + Number(m.price_delta || 0), 0);
+                return Number(this.modifierProduct.price || 0) + delta;
+            },
+
+            get modifierModalCanConfirm() {
+                if (!this.modifierProduct) return false;
+                for (const group of (this.modifierProduct.modifier_groups || [])) {
+                    if (group.is_required) {
+                        const sel = this.modifierSelectedByGroup[group.id];
+                        if (group.selection_type === 'single' && !sel) return false;
+                        if (group.selection_type === 'multiple' && (!Array.isArray(sel) || sel.length === 0)) return false;
+                    }
+                }
+                return Number(this.modifierQty) > 0;
+            },
+
+            confirmModifierSelection() {
+                if (!this.modifierProduct || !this.modifierModalCanConfirm) return;
+
+                const product = this.modifierProduct;
+                const modifiers = this.selectedModifierDetails;
+                const optionIds = modifiers.map((m) => Number(m.option_id)).sort((a, b) => a - b);
+                const modifiersTotal = modifiers.reduce((sum, m) => sum + Number(m.price_delta || 0), 0);
+                const modifiersSummary = modifiers.map((m) => m.option_name).join(', ');
+                const cleanNotes = (this.modifierNote || '').trim();
+                const qty = Math.max(1, Number(this.modifierQty) || 1);
+
+                const excludeIdx = this.modifierEditCartIndex !== null ? this.modifierEditCartIndex : -1;
+                const reserved = this.getProductReservedBaseQty(product.id, excludeIdx);
+                if ((reserved + qty) > Number(product.stock)) {
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'Stok Tidak Cukup',
+                        text: `Maksimal stok tersedia untuk ${product.name} adalah ${product.stock}.`,
+                        toast: true,
+                        position: 'top-end',
+                        showConfirmButton: false,
+                        timer: 3000,
+                    });
+                    return;
+                }
+
+                const cartId = `${product.id}-base-${optionIds.join('_')}-${cleanNotes.toLowerCase()}`;
+                const unitPrice = Number(product.price || 0) + modifiersTotal;
+
+                if (this.modifierEditCartIndex !== null && this.cart[this.modifierEditCartIndex]) {
+                    const existing = this.cart[this.modifierEditCartIndex];
+                    existing.cartId = cartId;
+                    existing.base_price = Number(product.price || 0);
+                    existing.price = unitPrice;
+                    existing.quantity = qty;
+                    existing.modifiers = modifiers;
+                    existing.modifier_option_ids = optionIds;
+                    existing.modifiers_total = modifiersTotal;
+                    existing.modifiers_summary = modifiersSummary;
+                    existing.notes = cleanNotes;
+                } else {
+                    const existingIndex = this.cart.findIndex((item) => item.cartId === cartId);
+                    if (existingIndex > -1) {
+                        this.cart[existingIndex].quantity = Number((Number(this.cart[existingIndex].quantity) + qty).toFixed(3));
+                    } else {
+                        this.cart.push({
+                            ...product,
+                            cartId,
+                            base_price: Number(product.price || 0),
+                            price: unitPrice,
+                            sale_unit: 'base',
+                            base_qty_multiplier: 1,
+                            quantity: qty,
+                            printed_qty: 0,
+                            modifiers,
+                            modifier_option_ids: optionIds,
+                            modifiers_total: modifiersTotal,
+                            modifiers_summary: modifiersSummary,
+                            notes: cleanNotes,
+                        });
+                    }
+                }
+
+                this.closeModifierModal();
+            },
+
+            editCartItemModifiers(index) {
+                const item = this.cart[index];
+                if (!item) return;
+                const product = this.allProducts.find((p) => Number(p.id) === Number(item.id));
+                if (product && Array.isArray(product.modifier_groups) && product.modifier_groups.length > 0) {
+                    this.openModifierModal(product, index);
+                } else {
+                    this.openNoteEditor(index);
                 }
             },
 
@@ -225,6 +545,7 @@ export function registerPosSystem(Alpine) {
             setOrderType(type) {
                 this.orderType = type;
                 if (type !== 'dine_in') {
+                    this.diningTableId = null;
                     this.tableNumber = '';
                 }
                 if (type === 'delivery') {
@@ -232,6 +553,26 @@ export function registerPosSystem(Alpine) {
                 } else if (!Number(this.shippingInput)) {
                     this.showShipping = false;
                 }
+            },
+
+            selectDiningTable(table) {
+                if (!table) return;
+
+                if (table.status === 'occupied' && table.active_open_bill && Number(table.active_open_bill.id) !== Number(this.activeOpenBillId)) {
+                    this.tableModalOpen = false;
+                    this.loadOpenBill(table.active_open_bill.id);
+                    return;
+                }
+
+                this.orderType = 'dine_in';
+                this.diningTableId = Number(table.id);
+                this.tableNumber = table.code;
+                this.tableModalOpen = false;
+            },
+
+            clearSelectedTable() {
+                this.diningTableId = null;
+                this.tableNumber = '';
             },
 
             openNoteEditor(index) {
@@ -279,8 +620,8 @@ export function registerPosSystem(Alpine) {
                 if ((reservedBaseQty + requiredStock) > Number(product.stock)) {
                     Swal.fire({
                         icon: 'error',
-                        title: 'Oops...',
-                        text: 'Stok dasar tidak mencukupi untuk satuan ini!',
+                        title: 'Stok Habis',
+                        text: 'Stok menu tidak mencukupi!',
                         toast: true,
                         position: 'top-end',
                         showConfirmButton: false,
@@ -289,23 +630,27 @@ export function registerPosSystem(Alpine) {
                     return;
                 }
 
-                const cartId = product.id + '-' + saleUnit;
+                const cartId = `${product.id}-${saleUnit}--`;
                 const index = this.cart.findIndex((item) => item.cartId === cartId);
 
                 if (index > -1) {
                     this.cart[index].quantity = Number((Number(this.cart[index].quantity) + 1).toFixed(3));
                 } else {
-                    const price = saleUnit === 'alt' ? product.alt_sell_price : product.price;
-                    const itemName = saleUnit === 'alt' ? product.name + ' (' + product.alt_unit_name + ')' : product.name;
-
+                    const price = Number(product.price || 0);
                     this.cart.push({
                         ...product,
                         cartId,
-                        name: itemName,
+                        name: product.name,
+                        base_price: price,
                         price,
                         sale_unit: saleUnit,
-                        base_qty_multiplier: saleUnit === 'alt' ? product.conversion_rate : 1,
+                        base_qty_multiplier: 1,
                         quantity: 1,
+                        printed_qty: 0,
+                        modifiers: [],
+                        modifier_option_ids: [],
+                        modifiers_total: 0,
+                        modifiers_summary: '',
                         notes: '',
                     });
                 }
@@ -340,7 +685,7 @@ export function registerPosSystem(Alpine) {
                     Swal.fire({
                         icon: 'warning',
                         title: 'Peringatan',
-                        text: 'Tidak dapat melebihi stok dasar yang ada!',
+                        text: 'Tidak dapat melebihi stok yang tersedia!',
                         toast: true,
                         position: 'top-end',
                         showConfirmButton: false,
@@ -369,7 +714,7 @@ export function registerPosSystem(Alpine) {
                     Swal.fire({
                         icon: 'warning',
                         title: 'Peringatan',
-                        text: 'Kuantitas disesuaikan. Tidak dapat melebihi stok dasar!',
+                        text: 'Kuantitas disesuaikan dengan stok tersedia!',
                         toast: true,
                         position: 'top-end',
                         showConfirmButton: false,
@@ -387,16 +732,31 @@ export function registerPosSystem(Alpine) {
                 this.cashReceivedFormatted = '';
                 this.discountInput = '';
                 this.discountInputFormatted = '';
+                this.discountType = 'nominal';
                 this.shippingInput = '';
                 this.shippingInputFormatted = '';
                 this.showDiscount = false;
                 this.showShipping = false;
+                this.activeOpenBillId = null;
+                this.activeOpenBillNumber = '';
+                this.activeOpenBillKitchenCount = 0;
+                this.diningTableId = null;
+                this.tableNumber = '';
+                this.guestName = '';
+                this.customerId = '';
+                this.orderType = defaultOrderType;
+            },
+
+            startNewOrder() {
+                this.resetOrderState();
             },
 
             clearCart() {
                 Swal.fire({
                     title: 'Kosongkan keranjang?',
-                    text: 'Semua item di keranjang akan dihapus!',
+                    text: this.activeOpenBillId
+                        ? 'Keranjang di layar akan dikosongkan (Open Bill di server tidak dihapus).'
+                        : 'Semua item di keranjang akan dihapus!',
                     icon: 'warning',
                     showCancelButton: true,
                     confirmButtonColor: '#ef4444',
@@ -417,8 +777,264 @@ export function registerPosSystem(Alpine) {
                 });
             },
 
+            // ==================== OPEN BILL WORKFLOWS ====================
+
+            applyOpenBillToCart(bill) {
+                this.activeOpenBillId = Number(bill.id);
+                this.activeOpenBillNumber = bill.bill_number;
+                this.activeOpenBillKitchenCount = Number(bill.kitchen_print_count || 0);
+                this.orderType = bill.order_type || 'dine_in';
+                this.diningTableId = bill.dining_table_id ? Number(bill.dining_table_id) : null;
+                this.tableNumber = bill.table_number || '';
+                this.guestName = bill.guest_name || '';
+                this.customerId = bill.customer_id ? String(bill.customer_id) : '';
+                this.editingNoteIndex = null;
+
+                this.discountType = 'nominal';
+                if (Number(bill.discount || 0) > 0) {
+                    this.discountInput = Number(bill.discount);
+                    this.discountInputFormatted = this.formatRupiahNumber(Number(bill.discount));
+                    this.showDiscount = true;
+                } else {
+                    this.discountInput = '';
+                    this.discountInputFormatted = '';
+                    this.showDiscount = false;
+                }
+
+                if (Number(bill.shipping_cost || 0) > 0) {
+                    this.shippingInput = Number(bill.shipping_cost);
+                    this.shippingInputFormatted = this.formatRupiahNumber(Number(bill.shipping_cost));
+                    this.showShipping = true;
+                } else {
+                    this.shippingInput = '';
+                    this.shippingInputFormatted = '';
+                    this.showShipping = this.orderType === 'delivery';
+                }
+
+                this.cart = (bill.items || []).map((item) => {
+                    const liveProduct = this.allProducts.find((p) => Number(p.id) === Number(item.product_id));
+                    const optionIds = (item.modifier_option_ids || []).map(Number).sort((a, b) => a - b);
+                    const cleanNotes = (item.notes || '').trim();
+                    const cartId = `${item.product_id}-base-${optionIds.join('_')}-${cleanNotes.toLowerCase()}`;
+
+                    return {
+                        id: Number(item.product_id),
+                        cartId,
+                        name: liveProduct?.name || item.name,
+                        photo_url: liveProduct?.photo_url || item.photo_url || null,
+                        stock: liveProduct ? Number(liveProduct.stock) : Number(item.stock || 999),
+                        base_price: Number(item.base_price ?? (liveProduct?.price || item.unit_price)),
+                        price: Number(item.unit_price || 0),
+                        sale_unit: 'base',
+                        base_qty_multiplier: 1,
+                        quantity: Number(item.qty || 1),
+                        printed_qty: Number(item.printed_qty || 0),
+                        modifiers: item.modifiers || [],
+                        modifier_option_ids: optionIds,
+                        modifiers_total: Number(item.modifiers_total || 0),
+                        modifiers_summary: item.modifiers_summary || '',
+                        notes: cleanNotes,
+                        modifier_groups: liveProduct?.modifier_groups || [],
+                    };
+                });
+
+                this.openBillsModalOpen = false;
+                this.tableModalOpen = false;
+            },
+
+            async loadOpenBill(billId) {
+                try {
+                    const response = await fetch(`/api/pos/open-bills/${billId}`, {
+                        headers: { 'Accept': 'application/json' },
+                    });
+                    const result = await response.json();
+                    if (response.ok && result.success) {
+                        this.applyOpenBillToCart(result.data);
+                        Swal.fire({
+                            icon: 'info',
+                            title: `Memuat ${result.data.bill_number}`,
+                            text: 'Silakan tambah pesanan, cetak dapur, atau selesaikan pembayaran.',
+                            toast: true,
+                            position: 'top-end',
+                            showConfirmButton: false,
+                            timer: 2600,
+                        });
+                    } else {
+                        throw new Error(result.message || 'Gagal memuat Open Bill');
+                    }
+                } catch (error) {
+                    Swal.fire({
+                        icon: 'error',
+                        title: 'Gagal Memuat Bill',
+                        text: error.message || 'Terjadi kesalahan.',
+                        confirmButtonColor: '#0284c7',
+                    });
+                }
+            },
+
+            async saveOpenBill({ silent = false, printKitchenAfter = false } = {}) {
+                if (this.isSavingBill || this.cart.length === 0) return null;
+
+                this.isSavingBill = true;
+                const wasEditing = Boolean(this.activeOpenBillId);
+
+                const payload = {
+                    open_bill_id: this.activeOpenBillId,
+                    order_type: this.orderType || 'dine_in',
+                    dining_table_id: this.orderType === 'dine_in' ? this.diningTableId : null,
+                    table_number: this.orderType === 'dine_in' && this.tableNumber.trim() !== '' ? this.tableNumber.trim() : null,
+                    guest_name: this.guestName.trim() !== '' ? this.guestName.trim() : null,
+                    customer_id: this.customerId ? Number(this.customerId) : null,
+                    discount: this.calculatedDiscount,
+                    shipping_cost: parseFloat(this.shippingInput) || 0,
+                    items: this.cart.map((item) => ({
+                        product_id: item.id,
+                        qty: item.quantity,
+                        modifier_option_ids: item.modifier_option_ids || [],
+                        notes: item.notes && item.notes.trim() !== '' ? item.notes.trim() : null,
+                    })),
+                };
+
+                try {
+                    const response = await fetch(routes.openBillsStore, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                            'Accept': 'application/json',
+                        },
+                        body: JSON.stringify(payload),
+                    });
+
+                    const result = await response.json();
+
+                    if (!response.ok || !result.success) {
+                        throw new Error(result.message || 'Gagal menyimpan Open Bill.');
+                    }
+
+                    const savedBill = result.data;
+                    this.applyOpenBillToCart(savedBill);
+                    await this.refreshFloorAndBills();
+
+                    if (printKitchenAfter) {
+                        const mode = savedBill.unprinted_items_count > 0 ? 'new' : 'all';
+                        await this.printKitchenTicket('open_bill', savedBill.id, mode);
+                        return savedBill;
+                    }
+
+                    if (!silent) {
+                        const hasNewForKitchen = Number(savedBill.unprinted_items_count || 0) > 0;
+                        const tableBadge = savedBill.table_number ? ` · Meja ${this.escapeHtml(savedBill.table_number)}` : '';
+
+                        const action = await Swal.fire({
+                            icon: 'success',
+                            title: wasEditing ? 'Open Bill Diperbarui!' : 'Open Bill Tersimpan!',
+                            html: `
+                                <div class="text-left text-sm bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 mt-3 space-y-1.5">
+                                    <div class="flex justify-between"><span class="text-slate-500">Nomor Bill</span><span class="font-bold text-slate-900">${this.escapeHtml(savedBill.bill_number)}</span></div>
+                                    <div class="flex justify-between"><span class="text-slate-500">Pesanan</span><span class="font-bold text-slate-900">${this.escapeHtml(savedBill.order_type_label)}${tableBadge}</span></div>
+                                    <div class="flex justify-between"><span class="text-slate-500">Total Sementara</span><span class="font-extrabold text-sky-700">${this.formatRupiah(savedBill.grand_total)}</span></div>
+                                </div>
+                            `,
+                            showCancelButton: true,
+                            showDenyButton: true,
+                            confirmButtonColor: '#0284c7',
+                            denyButtonColor: '#0f172a',
+                            cancelButtonColor: '#94a3b8',
+                            confirmButtonText: hasNewForKitchen ? 'Cetak Struk Dapur' : 'Cetak Ulang Dapur',
+                            denyButtonText: 'Order Baru',
+                            cancelButtonText: 'Tetap di Bill Ini',
+                            scrollbarPadding: false,
+                            heightAuto: false,
+                            customClass: { popup: 'sa-popup-rounded shadow-xl', confirmButton: 'sa-btn-rounded', denyButton: 'sa-btn-rounded', cancelButton: 'sa-btn-rounded' },
+                        });
+
+                        if (action.isConfirmed) {
+                            await this.printKitchenTicket('open_bill', savedBill.id, hasNewForKitchen ? 'new' : 'all');
+                        } else if (action.isDenied) {
+                            this.resetOrderState();
+                        }
+                    }
+
+                    return savedBill;
+                } catch (error) {
+                    Swal.fire({
+                        icon: 'error',
+                        title: 'Gagal Simpan Open Bill',
+                        text: error.message || 'Terjadi kesalahan sistem.',
+                        confirmButtonColor: '#ef4444',
+                        scrollbarPadding: false,
+                        heightAuto: false,
+                        customClass: { popup: 'sa-popup-rounded shadow-xl', confirmButton: 'sa-btn-rounded' },
+                    });
+                    return null;
+                } finally {
+                    this.isSavingBill = false;
+                }
+            },
+
+            async cancelOpenBill(bill) {
+                const confirm = await Swal.fire({
+                    title: `Batalkan ${bill.bill_number}?`,
+                    text: 'Tagihan ini akan dibatalkan dan meja akan kembali kosong.',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#ef4444',
+                    cancelButtonColor: '#94a3b8',
+                    confirmButtonText: 'Ya, Batalkan Bill',
+                    cancelButtonText: 'Kembali',
+                    scrollbarPadding: false,
+                    heightAuto: false,
+                    customClass: { popup: 'sa-popup-rounded shadow-xl', confirmButton: 'sa-btn-rounded', cancelButton: 'sa-btn-rounded' },
+                });
+
+                if (!confirm.isConfirmed) return;
+
+                try {
+                    const response = await fetch(`/api/pos/open-bills/${bill.id}`, {
+                        method: 'DELETE',
+                        headers: {
+                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                            'Accept': 'application/json',
+                        },
+                    });
+                    const result = await response.json();
+                    if (!response.ok || !result.success) {
+                        throw new Error(result.message || 'Gagal membatalkan Open Bill.');
+                    }
+
+                    if (Number(this.activeOpenBillId) === Number(bill.id)) {
+                        this.resetOrderState();
+                    }
+
+                    await this.refreshFloorAndBills();
+
+                    Swal.fire({
+                        icon: 'success',
+                        title: 'Open Bill Dibatalkan',
+                        toast: true,
+                        position: 'top-end',
+                        showConfirmButton: false,
+                        timer: 2500,
+                    });
+                } catch (error) {
+                    Swal.fire({
+                        icon: 'error',
+                        title: 'Gagal',
+                        text: error.message || 'Terjadi kesalahan.',
+                        confirmButtonColor: '#ef4444',
+                    });
+                }
+            },
+
+            async saveAndPrintKitchen() {
+                if (this.cart.length === 0) return;
+                await this.saveOpenBill({ silent: true, printKitchenAfter: true });
+            },
+
+            // ==================== TOTALS & FORMATTING ====================
+
             get subtotal() {
-                // Samakan pembulatan per baris dengan TransactionService::processCheckout
                 return this.cart.reduce(
                     (total, item) => total + Math.round(Number(item.price || 0) * Number(item.quantity || 0)),
                     0
@@ -561,14 +1177,7 @@ export function registerPosSystem(Alpine) {
                 this.cashReceivedFormatted = numeric > 0 ? this.formatRupiahNumber(numeric) : '';
             },
 
-            processPayment() {
-                if (this.cart.length === 0) return;
-
-                this.paymentMethod = 'cash';
-                this.cashReceived = this.total;
-                this.cashReceivedFormatted = this.formatRupiahNumber(this.total);
-                this.activePane = 'payment';
-            },
+            // ==================== CHECKOUT ====================
 
             async confirmPayment() {
                 if (this.isSubmitting || this.cart.length === 0) return;
@@ -596,6 +1205,8 @@ export function registerPosSystem(Alpine) {
 
                 const transactionData = {
                     idempotency_key: this.pendingIdempotencyKey,
+                    open_bill_id: this.activeOpenBillId,
+                    dining_table_id: this.orderType === 'dine_in' ? this.diningTableId : null,
                     payment_method: this.paymentMethod,
                     amount_paid: this.paymentMethod === 'cash' ? this.cashReceived : this.total,
                     customer_id: this.customerId ? this.customerId : null,
@@ -608,7 +1219,8 @@ export function registerPosSystem(Alpine) {
                     items: this.cart.map((item) => ({
                         product_id: item.id,
                         qty: item.quantity,
-                        sale_unit: item.sale_unit,
+                        sale_unit: item.sale_unit || 'base',
+                        modifier_option_ids: item.modifier_option_ids || [],
                         notes: item.notes && item.notes.trim() !== '' ? item.notes.trim() : null,
                     })),
                 };
@@ -647,21 +1259,21 @@ export function registerPosSystem(Alpine) {
                             showConfirmButton: false,
                             allowOutsideClick: false,
                             html: `
-                                <div class="text-left space-y-3 mt-4 p-4 bg-slate-50 rounded-xl border border-slate-100">
+                                <div class="text-left space-y-2.5 mt-4 p-4 bg-slate-50 rounded-xl border border-slate-100">
                                     <div class="flex justify-between items-center pb-2 border-b border-slate-200">
                                         <span class="text-sm font-medium text-slate-500">No. Transaksi</span>
-                                        <span class="text-sm font-bold text-slate-700">${result.data.receipt_number}</span>
+                                        <span class="text-sm font-bold text-slate-700">${this.escapeHtml(result.data.receipt_number)}</span>
                                     </div>
                                     ${orderLabel ? `
                                     <div class="flex justify-between items-center pb-2 border-b border-slate-200">
                                         <span class="text-sm font-medium text-slate-500">Tipe Order</span>
-                                        <span class="text-sm font-bold text-slate-700">${orderLabel}</span>
+                                        <span class="text-sm font-bold text-slate-700">${this.escapeHtml(orderLabel)}</span>
                                     </div>
                                     ` : ''}
                                     ${result.data.guest_name ? `
                                     <div class="flex justify-between items-center pb-2 border-b border-slate-200">
                                         <span class="text-sm font-medium text-slate-500">Nama Tamu</span>
-                                        <span class="text-sm font-bold text-slate-700">${result.data.guest_name}</span>
+                                        <span class="text-sm font-bold text-slate-700">${this.escapeHtml(result.data.guest_name)}</span>
                                     </div>
                                     ` : ''}
                                     <div class="flex justify-between items-center pb-2 border-b border-slate-200">
@@ -670,13 +1282,13 @@ export function registerPosSystem(Alpine) {
                                     </div>
                                     ${Number(result.data.tax_amount ?? 0) > 0 ? `
                                     <div class="flex justify-between items-center pb-2 border-b border-slate-200">
-                                        <span class="text-sm font-medium text-slate-500">${this.taxName} (${this.taxRate}%)</span>
+                                        <span class="text-sm font-medium text-slate-500">${this.escapeHtml(this.taxName)} (${this.taxRate}%)</span>
                                         <span class="text-sm font-bold text-slate-700">${this.formatRupiah(Number(result.data.tax_amount))}</span>
                                     </div>
                                     ` : ''}
                                     <div class="flex justify-between items-center pb-2 border-b border-slate-200">
                                         <span class="text-sm font-medium text-slate-500">Metode Bayar</span>
-                                        <span class="text-sm font-bold text-slate-700 uppercase">${this.paymentMethod}</span>
+                                        <span class="text-sm font-bold text-slate-700 uppercase">${this.escapeHtml(this.paymentMethod)}</span>
                                     </div>
                                     ${this.paymentMethod === 'cash' ? `
                                     <div class="flex justify-between items-center pb-2 border-b border-slate-200">
@@ -690,29 +1302,33 @@ export function registerPosSystem(Alpine) {
                                     </div>
                                 </div>
 
-                                <div class="mt-6 flex flex-col gap-3">
-                                    <button onclick="window.posInstance.printReceipt('${result.data.id}')" class="w-full bg-sky-600 text-white font-bold py-3 px-4 rounded-xl shadow-lg shadow-sky-600/30 flex items-center justify-center gap-2 hover:bg-sky-700 transition-colors">
-                                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
-                                        Cetak Struk (${this.defaultPrintMethod === 'qz' ? 'QZ Tray' : (this.defaultPrintMethod === 'rawbt' ? 'RawBT' : 'Browser')})
-                                    </button>
+                                <div class="mt-5 flex flex-col gap-2.5">
+                                    <div class="grid grid-cols-2 gap-2.5">
+                                        <button onclick="window.posInstance.printReceipt('${result.data.id}')" class="w-full bg-sky-600 text-white font-bold py-2.5 px-3 rounded-xl shadow-md shadow-sky-600/25 flex items-center justify-center gap-1.5 hover:bg-sky-700 transition-colors text-sm">
+                                            Cetak Struk
+                                        </button>
+                                        <button onclick="window.posInstance.printKitchenTicket('transaction', '${result.data.id}')" class="w-full bg-slate-900 text-white font-bold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 hover:bg-slate-800 transition-colors text-sm">
+                                            Struk Dapur
+                                        </button>
+                                    </div>
 
-                                    <div class="grid grid-cols-2 gap-3">
-                                        <button onclick="Swal.close()" class="w-full bg-slate-100 text-slate-700 font-bold py-2.5 px-4 rounded-xl border border-slate-200 hover:bg-slate-200 transition-colors">
+                                    <div class="grid grid-cols-2 gap-2.5">
+                                        <button onclick="Swal.close()" class="w-full bg-slate-100 text-slate-700 font-bold py-2.5 px-4 rounded-xl border border-slate-200 hover:bg-slate-200 transition-colors text-sm">
                                             Selesai (Tutup)
                                         </button>
                                         <div class="relative">
                                             <button onclick="
                                                 const menu = document.getElementById('print-options-menu');
                                                 menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
-                                            " class="w-full bg-slate-100 text-slate-700 font-bold py-2.5 px-4 rounded-xl border border-slate-200 hover:bg-slate-200 transition-colors flex items-center justify-center gap-1">
-                                                Opsi Cetak Lain
-                                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                            " class="w-full bg-slate-100 text-slate-700 font-bold py-2.5 px-3 rounded-xl border border-slate-200 hover:bg-slate-200 transition-colors flex items-center justify-center gap-1 text-sm">
+                                                Opsi Cetak
+                                                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                             </button>
 
                                             <div id="print-options-menu" style="display:none;" class="absolute bottom-full left-0 w-full mb-2 bg-white border border-slate-200 rounded-lg shadow-xl overflow-hidden z-50">
-                                                <button onclick="window.posInstance.printReceipt('${result.data.id}', 'browser'); document.getElementById('print-options-menu').style.display='none';" class="w-full text-left px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 border-b border-slate-100 font-medium">Pop-up Browser</button>
-                                                <button onclick="window.posInstance.printReceipt('${result.data.id}', 'qz'); document.getElementById('print-options-menu').style.display='none';" class="w-full text-left px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 border-b border-slate-100 font-medium">QZ Tray (PC)</button>
-                                                <button onclick="window.posInstance.printReceipt('${result.data.id}', 'rawbt'); document.getElementById('print-options-menu').style.display='none';" class="w-full text-left px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 font-medium">RawBT (Android)</button>
+                                                <button onclick="window.posInstance.printReceipt('${result.data.id}', 'browser'); document.getElementById('print-options-menu').style.display='none';" class="w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 border-b border-slate-100 font-medium">Struk: Pop-up Browser</button>
+                                                <button onclick="window.posInstance.printReceipt('${result.data.id}', 'qz'); document.getElementById('print-options-menu').style.display='none';" class="w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 border-b border-slate-100 font-medium">Struk: QZ Tray (PC)</button>
+                                                <button onclick="window.posInstance.printReceipt('${result.data.id}', 'rawbt'); document.getElementById('print-options-menu').style.display='none';" class="w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 font-medium">Struk: RawBT (Android)</button>
                                             </div>
                                         </div>
                                     </div>
@@ -726,12 +1342,8 @@ export function registerPosSystem(Alpine) {
                         this.resetOrderState();
                         this.activePane = 'cart';
                         this.searchQuery = '';
-                        this.customerId = '';
-                        this.orderType = defaultOrderType;
-                        this.tableNumber = '';
-                        this.guestName = '';
                         this.mobileCartOpen = false;
-                        this.refreshProducts(true);
+                        await this.refreshProducts(true);
                     } else {
                         Swal.fire({
                             icon: 'error',
@@ -759,15 +1371,43 @@ export function registerPosSystem(Alpine) {
                 }
             },
 
+            // ==================== PRINTING (CUSTOMER RECEIPT & KITCHEN CHECKER) ====================
+
+            async printKitchenTicket(sourceType, sourceId, mode = 'new', method = this.defaultPrintMethod) {
+                const htmlUrl = sourceType === 'open_bill'
+                    ? `/open-bills/${sourceId}/kitchen-ticket?mode=${mode}`
+                    : `/transactions/${sourceId}/kitchen-ticket`;
+                const rawUrl = sourceType === 'open_bill'
+                    ? `/open-bills/${sourceId}/raw-kitchen-ticket?mode=${mode}`
+                    : `/transactions/${sourceId}/raw-kitchen-ticket`;
+
+                if (method === 'browser') {
+                    window.open(htmlUrl, '_blank', 'width=420,height=640');
+                    if (sourceType === 'open_bill') {
+                        setTimeout(() => this.refreshFloorAndBills(), 800);
+                    }
+                    return;
+                }
+
+                await this.dispatchRawPrint(rawUrl, method, 'Struk dapur berhasil dikirim');
+                if (sourceType === 'open_bill') {
+                    await this.refreshFloorAndBills();
+                }
+            },
+
             async printReceipt(transactionId, method = this.defaultPrintMethod) {
                 if (method === 'browser') {
                     window.open(`/transactions/${transactionId}/receipt`, '_blank', 'width=400,height=600');
                     return;
                 }
 
+                await this.dispatchRawPrint(`/transactions/${transactionId}/raw-receipt`, method, 'Struk berhasil dikirim ke printer');
+            },
+
+            async dispatchRawPrint(rawEndpoint, method, successText) {
                 try {
                     Swal.fire({
-                        title: 'Menyiapkan struk...',
+                        title: 'Menyiapkan cetakan...',
                         text: 'Silakan tunggu sebentar',
                         toast: true,
                         position: 'top-end',
@@ -775,11 +1415,11 @@ export function registerPosSystem(Alpine) {
                         didOpen: () => { Swal.showLoading(); },
                     });
 
-                    const response = await fetch(`/transactions/${transactionId}/raw-receipt`);
+                    const response = await fetch(rawEndpoint);
                     const data = await response.json();
 
                     if (!data.success) {
-                        throw new Error(data.message || 'Gagal mengambil data struk dari server');
+                        throw new Error(data.message || 'Gagal mengambil data cetak dari server');
                     }
 
                     if (method === 'rawbt') {
@@ -801,16 +1441,14 @@ export function registerPosSystem(Alpine) {
                         }
 
                         const cfg = qz.configs.create(printer);
-                        const printData = [
+                        await qz.print(cfg, [
                             { type: 'raw', format: 'plain', data: data.raw_text + '\n\n' },
-                        ];
-
-                        await qz.print(cfg, printData);
+                        ]);
 
                         Swal.fire({
                             icon: 'success',
                             title: 'Tercetak',
-                            text: 'Struk berhasil dikirim ke printer (QZ Tray)',
+                            text: successText + ' (QZ Tray)',
                             toast: true,
                             position: 'top-end',
                             showConfirmButton: false,

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\KitchenTicketService;
 use App\Services\TransactionService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -11,10 +12,12 @@ use Exception;
 class TransactionController extends Controller
 {
     protected TransactionService $transactionService;
+    protected KitchenTicketService $kitchenTicketService;
 
-    public function __construct(TransactionService $transactionService)
+    public function __construct(TransactionService $transactionService, KitchenTicketService $kitchenTicketService)
     {
         $this->transactionService = $transactionService;
+        $this->kitchenTicketService = $kitchenTicketService;
     }
 
     public function index(Request $request)
@@ -193,6 +196,9 @@ class TransactionController extends Controller
         foreach ($transaction->items as $item) {
             $name = $item->product_name ?? ($item->product->name ?? 'Item');
             $lines[] = $padStr($name, $width);
+            if ($item->modifiers_summary) {
+                $lines[] = $padStr("  + " . $item->modifiers_summary, $width);
+            }
             if ($item->notes) {
                 $lines[] = $padStr("  * " . $item->notes, $width);
             }
@@ -267,6 +273,39 @@ class TransactionController extends Controller
         ]);
     }
 
+    public function kitchenTicket(Request $request, \App\Models\Transaction $transaction)
+    {
+        $transaction->load(['items.product', 'user', 'customer', 'shift.store', 'diningTable']);
+
+        $userStoreId = $request->user()->store_id ?? (\App\Models\Store::first()->id ?? 1);
+        if ($transaction->shift?->store_id != $userStoreId && ! $request->user()->hasRole('Owner')) {
+            abort(403, 'Unauthorized access to kitchen ticket.');
+        }
+
+        $ticket = $this->kitchenTicketService->buildFromTransaction($transaction);
+
+        return view('pos.kitchen_ticket', compact('ticket'));
+    }
+
+    public function rawKitchenTicket(Request $request, \App\Models\Transaction $transaction)
+    {
+        $transaction->load(['items.product', 'user', 'customer', 'shift.store', 'diningTable']);
+
+        $userStoreId = $request->user()->store_id ?? (\App\Models\Store::first()->id ?? 1);
+        if ($transaction->shift?->store_id != $userStoreId && ! $request->user()->hasRole('Owner')) {
+            abort(403, 'Unauthorized access to kitchen ticket.');
+        }
+
+        $ticket = $this->kitchenTicketService->buildFromTransaction($transaction);
+
+        return response()->json([
+            'success' => true,
+            'raw_text' => $this->kitchenTicketService->formatRawText($ticket),
+            'printer_name' => $ticket['printer_name'],
+            'ticket' => $ticket,
+        ]);
+    }
+
     public function checkout(Request $request)
     {
         $storeId = $request->user()->store_id ?? (\App\Models\Store::first()->id ?? 1);
@@ -274,7 +313,16 @@ class TransactionController extends Controller
         // Validasi Ekstra Ketat sesuai CLAUDE.md
         $validated = $request->validate([
             'idempotency_key' => 'required|string|max:100', // Wajib ada dari Frontend
-
+            'open_bill_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('open_bills', 'id')->where('store_id', $storeId),
+            ],
+            'dining_table_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('dining_tables', 'id')->where('store_id', $storeId),
+            ],
             'customer_id' => [
                 'nullable',
                 Rule::exists('customers', 'id')->where('is_active', true)->whereNull('deleted_at'),
@@ -296,6 +344,8 @@ class TransactionController extends Controller
             ],
             'items.*.qty' => 'required|numeric|min:0.01',
             'items.*.sale_unit' => 'nullable|string|in:base',
+            'items.*.modifier_option_ids' => 'nullable|array',
+            'items.*.modifier_option_ids.*' => 'integer',
             'items.*.notes' => 'nullable|string|max:255',
             'items.*.buy_price' => 'nullable|numeric|min:0',
             'items.*.sell_price' => 'nullable|numeric|min:0',
@@ -340,7 +390,10 @@ class TransactionController extends Controller
                 || str_contains($e->getMessage(), 'tidak mendukung transaksi satuan grosir')
                 || str_contains($e->getMessage(), 'tidak ditemukan')
                 || str_contains($e->getMessage(), 'Uang bayar tunai kurang')
-                || str_contains($e->getMessage(), 'Diskon melebihi batas');
+                || str_contains($e->getMessage(), 'Diskon melebihi batas')
+                || str_contains($e->getMessage(), 'Varian atau topping')
+                || str_contains($e->getMessage(), 'hanya memperbolehkan 1 pilihan')
+                || str_contains($e->getMessage(), 'Open Bill');
             $message = $isExpectedError ? $e->getMessage() : 'Terjadi kesalahan sistem saat memproses transaksi. Silakan coba lagi.';
 
             return response()->json([

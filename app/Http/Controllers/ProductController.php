@@ -10,7 +10,8 @@ class ProductController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Product::with(['category', 'unit', 'altUnit', 'productStocks']);
+        $storeId = (int) ($request->user()->store_id ?? (\App\Models\Store::first()->id ?? 1));
+        $query = Product::with(['category', 'unit', 'altUnit', 'productStocks', 'modifierGroups']);
 
         if ($request->filled('search')) {
             $search = $request->search;
@@ -30,22 +31,30 @@ class ProductController extends Controller
         $products = $query->paginate($pagination['limit'])->withQueryString();
         $isPerPageCapped = $pagination['isCapped'];
         
-        // Ambil kategori untuk form tambah produk
+        // Ambil kategori, satuan, dan grup varian/topping untuk form tambah/edit menu
         $categories = \App\Models\Category::all();
         $units = \App\Models\Unit::all();
+        $modifierGroups = \App\Models\ModifierGroup::where('store_id', $storeId)
+            ->with('options')
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
         
-        return view('products.index', compact('products', 'categories', 'units', 'isPerPageCapped'));
+        return view('products.index', compact('products', 'categories', 'units', 'modifierGroups', 'isPerPageCapped'));
     }
 
     public function store(Request $request)
     {
         $validated = $this->validateProduct($request);
+        $modifierGroupIds = $validated['modifier_group_ids'] ?? [];
+        unset($validated['modifier_group_ids']);
 
         if ($request->hasFile('photo')) {
             $validated['photo'] = $request->file('photo')->store('products', 'public');
         }
 
         $product = Product::create($validated);
+        $product->modifierGroups()->sync($modifierGroupIds);
 
         // Buat data stok awal (0) di gudang default
         $storeId = $request->user()->store_id ?? (\App\Models\Store::first()->id ?? 1);
@@ -69,6 +78,8 @@ class ProductController extends Controller
     public function update(Request $request, Product $product)
     {
         $validated = $this->validateProduct($request, $product);
+        $modifierGroupIds = $validated['modifier_group_ids'] ?? [];
+        unset($validated['modifier_group_ids']);
 
         if ($request->hasFile('photo')) {
             $this->deletePhotoFile($product->photo);
@@ -82,6 +93,9 @@ class ProductController extends Controller
 
         $oldSnapshot = $product->only(['name', 'sku', 'buy_price', 'sell_price', 'min_stock', 'photo']);
         $product->update($validated);
+        if ($request->has('sync_modifiers')) {
+            $product->modifierGroups()->sync($modifierGroupIds);
+        }
         $newSnapshot = $product->only(['name', 'sku', 'buy_price', 'sell_price', 'min_stock', 'photo']);
 
         \App\Services\ActivityLogger::log(
@@ -133,6 +147,8 @@ class ProductController extends Controller
             'min_stock' => 'nullable|integer|min:0',
             'category_id' => 'required|exists:categories,id',
             'unit_id' => 'required|exists:units,id',
+            'modifier_group_ids' => 'nullable|array',
+            'modifier_group_ids.*' => 'integer|exists:modifier_groups,id',
         ]);
 
         unset($validated['remove_photo']);

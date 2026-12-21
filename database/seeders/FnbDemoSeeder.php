@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace Database\Seeders;
 
 use App\Models\Category;
+use App\Models\DiningTable;
+use App\Models\ModifierGroup;
 use App\Models\Product;
 use App\Models\ProductStock;
 use App\Models\Store;
 use App\Models\Unit;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Str;
 
 class FnbDemoSeeder extends Seeder
 {
@@ -162,6 +163,8 @@ class FnbDemoSeeder extends Seeder
             ],
         ];
 
+        $productsByCategory = ['kopi' => [], 'non-kopi' => [], 'pastry' => [], 'makanan' => []];
+
         foreach ($menuItems as $item) {
             $product = Product::withTrashed()->updateOrCreate(
                 ['sku' => $item['sku']],
@@ -179,6 +182,8 @@ class FnbDemoSeeder extends Seeder
                 ]
             );
 
+            $productsByCategory[$item['category']][] = $product->id;
+
             $stock = ProductStock::firstOrCreate(
                 ['product_id' => $product->id, 'store_id' => $store->id],
                 ['qty' => 50]
@@ -189,8 +194,122 @@ class FnbDemoSeeder extends Seeder
             }
         }
 
+        // Seed Varian & Topping (Modifier Groups + Options)
+        $modifierDefinitions = [
+            [
+                'name' => 'Suhu',
+                'selection_type' => 'single',
+                'is_required' => true,
+                'sort_order' => 1,
+                'categories' => ['kopi', 'non-kopi'],
+                'options' => [
+                    ['name' => 'Ice', 'price_delta' => 0],
+                    ['name' => 'Hot', 'price_delta' => 0],
+                ],
+            ],
+            [
+                'name' => 'Ukuran',
+                'selection_type' => 'single',
+                'is_required' => true,
+                'sort_order' => 2,
+                'categories' => ['kopi', 'non-kopi'],
+                'options' => [
+                    ['name' => 'Regular', 'price_delta' => 0],
+                    ['name' => 'Large', 'price_delta' => 6000],
+                ],
+            ],
+            [
+                'name' => 'Topping & Susu',
+                'selection_type' => 'multiple',
+                'is_required' => false,
+                'sort_order' => 3,
+                'categories' => ['kopi', 'non-kopi'],
+                'options' => [
+                    ['name' => 'Extra Shot', 'price_delta' => 6000],
+                    ['name' => 'Oat Milk', 'price_delta' => 8000],
+                    ['name' => 'Whipped Cream', 'price_delta' => 5000],
+                    ['name' => 'Caramel Drizzle', 'price_delta' => 4000],
+                ],
+            ],
+            [
+                'name' => 'Level Pedas & Saus',
+                'selection_type' => 'single',
+                'is_required' => false,
+                'sort_order' => 4,
+                'categories' => ['makanan'],
+                'options' => [
+                    ['name' => 'Tidak Pedas', 'price_delta' => 0],
+                    ['name' => 'Pedas Sedang', 'price_delta' => 0],
+                    ['name' => 'Pedas', 'price_delta' => 0],
+                    ['name' => 'Extra Saus / Sambal', 'price_delta' => 3000],
+                ],
+            ],
+        ];
+
+        foreach ($modifierDefinitions as $def) {
+            $group = ModifierGroup::updateOrCreate(
+                ['store_id' => $store->id, 'name' => $def['name']],
+                [
+                    'selection_type' => $def['selection_type'],
+                    'is_required' => $def['is_required'],
+                    'sort_order' => $def['sort_order'],
+                ]
+            );
+
+            foreach ($def['options'] as $idx => $opt) {
+                $group->options()->updateOrCreate(
+                    ['name' => $opt['name']],
+                    [
+                        'price_delta' => $opt['price_delta'],
+                        'is_active' => true,
+                        'sort_order' => $idx + 1,
+                    ]
+                );
+            }
+
+            $attachProductIds = collect($def['categories'])
+                ->flatMap(fn (string $catKey) => $productsByCategory[$catKey] ?? [])
+                ->unique()
+                ->values()
+                ->all();
+
+            if (! empty($attachProductIds)) {
+                $group->products()->syncWithoutDetaching($attachProductIds);
+            }
+        }
+
+        // Seed Denah Meja F&B (12 meja lintas 3 zona)
+        $tables = [
+            ['code' => 'M-01', 'name' => 'Meja 01', 'zone' => 'Indoor', 'capacity' => 2, 'sort_order' => 1],
+            ['code' => 'M-02', 'name' => 'Meja 02', 'zone' => 'Indoor', 'capacity' => 2, 'sort_order' => 2],
+            ['code' => 'M-03', 'name' => 'Meja 03', 'zone' => 'Indoor', 'capacity' => 4, 'sort_order' => 3],
+            ['code' => 'M-04', 'name' => 'Meja 04', 'zone' => 'Indoor', 'capacity' => 4, 'sort_order' => 4],
+            ['code' => 'M-05', 'name' => 'Meja 05', 'zone' => 'Indoor', 'capacity' => 4, 'sort_order' => 5],
+            ['code' => 'M-06', 'name' => 'Meja 06', 'zone' => 'Indoor', 'capacity' => 6, 'sort_order' => 6],
+            ['code' => 'O-01', 'name' => 'Outdoor 01', 'zone' => 'Outdoor', 'capacity' => 2, 'sort_order' => 7],
+            ['code' => 'O-02', 'name' => 'Outdoor 02', 'zone' => 'Outdoor', 'capacity' => 4, 'sort_order' => 8],
+            ['code' => 'O-03', 'name' => 'Outdoor 03', 'zone' => 'Outdoor', 'capacity' => 4, 'sort_order' => 9],
+            ['code' => 'V-01', 'name' => 'VIP Lounge 1', 'zone' => 'VIP', 'capacity' => 6, 'sort_order' => 10],
+            ['code' => 'V-02', 'name' => 'VIP Lounge 2', 'zone' => 'VIP', 'capacity' => 8, 'sort_order' => 11],
+            ['code' => 'BAR-01', 'name' => 'Coffee Bar', 'zone' => 'Bar', 'capacity' => 2, 'sort_order' => 12],
+        ];
+
+        foreach ($tables as $t) {
+            DiningTable::firstOrCreate(
+                ['store_id' => $store->id, 'code' => $t['code']],
+                [
+                    'name' => $t['name'],
+                    'zone' => $t['zone'],
+                    'capacity' => $t['capacity'],
+                    'status' => 'available',
+                    'sort_order' => $t['sort_order'],
+                    'is_active' => true,
+                ]
+            );
+        }
+
         if ($this->command) {
-            $this->command->info('FnbDemoSeeder selesai: ' . count($menuItems) . ' menu F&B beserta ikon kategori & foto demo siap digunakan.');
+            $this->command->info('FnbDemoSeeder selesai: ' . count($menuItems) . ' menu F&B, 4 grup varian/topping, dan 12 meja siap digunakan.');
         }
     }
 }

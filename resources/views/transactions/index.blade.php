@@ -152,6 +152,7 @@
                                              x-transition
                                              class="fixed w-48 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden z-[70]">
                                             <button type="button" @click="window.open('{{ route('transactions.receipt', $trx->id) }}', 'receipt', 'width=400,height=600'); open = false" class="w-full text-left px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 border-b border-slate-100 font-medium">Pop-up Browser</button>
+                                            <button type="button" @click="window.open('{{ route('transactions.kitchen-ticket', $trx->id) }}', 'kitchen', 'width=420,height=640'); open = false" class="w-full text-left px-4 py-2.5 text-sm text-sky-700 hover:bg-sky-50 border-b border-slate-100 font-semibold">Struk Dapur (Kitchen)</button>
                                             <button type="button" @click="window.printRawReceipt('{{ $trx->id }}', 'qz'); open = false" class="w-full text-left px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 border-b border-slate-100 font-medium">QZ Tray (PC)</button>
                                             <button type="button" @click="window.printRawReceipt('{{ $trx->id }}', 'rawbt'); open = false" class="w-full text-left px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 font-medium">RawBT (Android)</button>
                                         </div>

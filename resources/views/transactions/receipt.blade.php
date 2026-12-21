@@ -237,6 +237,9 @@
         @include('transactions.partials.receipt_header')
         @foreach($transaction->items as $item)
             <div class="item-name">{{ $item->product->name ?? 'Produk Terhapus' }}</div>
+            @if($item->modifiers_summary)
+            <div style="font-size: 7pt; color: #111; padding-left: 6px;">+ {{ $item->modifiers_summary }}</div>
+            @endif
             @if($item->notes)
             <div style="font-size: 7pt; color: #333; padding-left: 6px; font-style: italic;">Catatan: {{ $item->notes }}</div>
             @endif
@@ -256,6 +259,9 @@
         @include('transactions.partials.receipt_header')
         @foreach($transaction->items as $item)
             <div class="item-name">{{ $item->product->name ?? 'Produk Terhapus' }}</div>
+            @if($item->modifiers_summary)
+            <div style="font-size: 7pt; color: #111; padding-left: 6px;">+ {{ $item->modifiers_summary }}</div>
+            @endif
             @if($item->notes)
             <div style="font-size: 7pt; color: #333; padding-left: 6px; font-style: italic;">Catatan: {{ $item->notes }}</div>
             @endif
@@ -289,6 +295,9 @@
               <td class="col-no">{{ $index + 1 }}</td>
               <td class="col-name">
                 {{ $item->product->name ?? 'Produk Terhapus' }}
+                @if($item->modifiers_summary)
+                  <div style="font-size: 6.5pt; color: #111;">+ {{ $item->modifiers_summary }}</div>
+                @endif
                 @if($item->notes)
                   <div style="font-size: 6.5pt; color: #333; font-style: italic;">Catatan: {{ $item->notes }}</div>
                 @endif
